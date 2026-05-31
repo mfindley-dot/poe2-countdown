@@ -4223,7 +4223,7 @@
       calculateAndDrawProfileGauges(owner);
       
       try {
-        const entryName = `ITEM_PERS_${lowerOwner}_CHAR_GEAR`;
+        const entryName = `ITEM_PERS_${owner.toUpperCase()}_CHAR_GEAR`;
         const pushRes = await fetch(`${SUPABASE_URL}/rest/v1/rpc/sync_vault_item`, {
           method: "POST",
           headers: {
@@ -4388,6 +4388,41 @@
         });
         
         localStorage.setItem(`pob_profile_${activeOwner.toLowerCase()}`, JSON.stringify(pobProfile));
+        
+        // Synchronize target planned gear items into visual slots
+        if (!window.charGearData) window.charGearData = {};
+        window.charGearData[activeOwner.toLowerCase()] = {};
+        
+        Object.keys(pobProfile.items).forEach(slotId => {
+          window.charGearData[activeOwner.toLowerCase()][slotId] = pobProfile.items[slotId];
+        });
+        
+        const rowName = `ITEM_PERS_${activeOwner.toUpperCase()}_CHAR_GEAR`;
+        try {
+          const payload = {
+            p_name: rowName,
+            p_data: window.charGearData[activeOwner.toLowerCase()],
+            p_write_key: GUILD_WRITE_KEY
+          };
+          
+          await fetch(`${SUPABASE_URL}/rest/v1/rpc/sync_vault_item`, {
+            method: "POST",
+            headers: {
+              "apikey": SUPABASE_ANON_KEY,
+              "Authorization": `Bearer ${SUPABASE_ANON_KEY}`,
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify(payload)
+          });
+          console.log(`Synced ${Object.keys(pobProfile.items).length} PoB target items to database!`);
+        } catch(e) {
+          console.warn("Fail to sync imported PoB items to database:", e);
+        }
+        
+        // Re-draw the inventory slots UI to reflect new gear!
+        const loggedInUser = localStorage.getItem("loggedInUser") || "Creg";
+        const isWritable = (activeOwner.toLowerCase() === loggedInUser.toLowerCase());
+        populateEquippedSlotsGrid(activeOwner, isWritable);
         
         msgBox.style.color = "#2ecc71";
         msgBox.textContent = `✅ Path of Building Import Successful! Target DPS: ${(baselineGoals.dps).toLocaleString()}`;
@@ -5421,10 +5456,27 @@ Respond with ONLY the narrative story text. No introductory remarks, no quotes.`
       mainGroup.id = "constellationMainGroup";
       svg.appendChild(mainGroup);
       
-      let specNode = specXml.querySelector("Spec");
-      let nodesAttr = specNode ? specNode.getAttribute("nodes") : "";
-      let nodeIds = nodesAttr ? nodesAttr.split(",").map(n => parseInt(n.trim(), 10)).filter(n => !isNaN(n)) : [];
+      let specNode = null;
+      if (specXml) {
+        if (specXml.nodeName === "Spec") {
+          specNode = specXml;
+        } else if (typeof specXml.querySelector === "function") {
+          specNode = specXml.querySelector("Spec") || specXml.documentElement;
+        } else if (specXml.documentElement) {
+          specNode = specXml.documentElement;
+        } else {
+          specNode = specXml;
+        }
+      }
       
+      let nodesAttr = "";
+      if (specNode && typeof specNode.getAttribute === "function") {
+        nodesAttr = specNode.getAttribute("nodes") || "";
+      } else if (specXml && typeof specXml.getAttribute === "function") {
+        nodesAttr = specXml.getAttribute("nodes") || "";
+      }
+      
+      let nodeIds = nodesAttr ? nodesAttr.split(",").map(n => parseInt(n.trim(), 10)).filter(n => !isNaN(n)) : [];
       if (nodeIds.length === 0) {
         nodeIds = [1420, 3940, 5630, 2190, 8910, 4420, 970, 7550, 6080, 1120];
       }

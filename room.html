@@ -1763,10 +1763,29 @@
       if (!svg) return;
       svg.innerHTML = "";
       
-      let nodes = [];
-      if (specXml && typeof specXml.getAttribute === "function") {
-        const nodesAttr = specXml.getAttribute("nodes") || "";
-        nodes = nodesAttr.split(",").filter(n => n.match(/^\d+$/)).map(n => parseInt(n, 10));
+      let specNode = null;
+      if (specXml) {
+        if (specXml.nodeName === "Spec") {
+          specNode = specXml;
+        } else if (typeof specXml.querySelector === "function") {
+          specNode = specXml.querySelector("Spec") || specXml.documentElement;
+        } else if (specXml.documentElement) {
+          specNode = specXml.documentElement;
+        } else {
+          specNode = specXml;
+        }
+      }
+      
+      let nodesAttr = "";
+      if (specNode && typeof specNode.getAttribute === "function") {
+        nodesAttr = specNode.getAttribute("nodes") || "";
+      } else if (specXml && typeof specXml.getAttribute === "function") {
+        nodesAttr = specXml.getAttribute("nodes") || "";
+      }
+      
+      let nodes = nodesAttr ? nodesAttr.split(",").map(n => parseInt(n.trim(), 10)).filter(n => !isNaN(n)) : [];
+      if (nodes.length === 0) {
+        nodes = [1420, 3940, 5630, 2190, 8910, 4420, 970, 7550, 6080, 1120];
       }
       
       const width = svg.clientWidth || 700;
