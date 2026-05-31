@@ -1550,12 +1550,13 @@
         let ascendName = "None";
         const buildNode = xmlDoc.querySelector("Build");
         if (buildNode) {
-          const statsToExtract = ["FireResist", "ColdResist", "LightningResist", "Str", "Dex", "Int"];
-          statsToExtract.forEach(s => {
-            stats[s] = parseInt(buildNode.getAttribute(s) || "0", 10);
-          });
           className = buildNode.getAttribute("className") || "Unknown Class";
           ascendName = buildNode.getAttribute("ascendClassName") || "None";
+          
+          const statNodes = xmlDoc.querySelectorAll("Build > PlayerStat");
+          statNodes.forEach(node => {
+            stats[node.getAttribute("stat")] = parseFloat(node.getAttribute("value")) || 0;
+          });
         }
         
         // Extract notable passives list
@@ -2038,6 +2039,8 @@
       
       personalItems.forEach(itemRow => {
         const item = itemRow.data;
+        if (!item) return;
+        
         const cell = document.createElement("div");
         cell.className = "stash-cell rare-border"; // default gold
         cell.style.aspectRatio = "1/1";
