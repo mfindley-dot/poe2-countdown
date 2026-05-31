@@ -1353,6 +1353,7 @@
         
         const img = document.createElement("img");
         img.className = "poe-inventory-slot-icon";
+        img.referrerPolicy = "no-referrer";
         if (item) {
           img.src = item.url || getIconUrlFromBase(item.base);
           img.onerror = () => handleIconLoadError(img, item.base, (item.rarity || "Rare").toLowerCase() === "unique", item.name);
@@ -2189,6 +2190,7 @@
         cell.style.position = "relative";
         
         const img = document.createElement("img");
+        img.referrerPolicy = "no-referrer";
         img.src = item.url || getIconUrlFromBase(item.base);
         img.style.maxWidth = "85%";
         img.style.maxHeight = "85%";
