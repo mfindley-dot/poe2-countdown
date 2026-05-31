@@ -1328,7 +1328,7 @@
         img.className = "poe-inventory-slot-icon";
         if (item) {
           img.src = item.url || getIconUrlFromBase(item.base);
-          img.onerror = () => handleIconLoadError(img, item.base, item.rarity.toLowerCase() === "unique");
+          img.onerror = () => handleIconLoadError(img, item.base, (item.rarity || "Rare").toLowerCase() === "unique");
         } else {
           img.src = getIconUrlFromBase(label);
           img.style.opacity = "0.15";
@@ -2533,9 +2533,10 @@ Extra structure & instructions: ${bardInstructions}`;
     // 17. Tooltips hover displays
     function showPoeTooltip(item) {
       const tooltip = document.getElementById("poeStashTooltip");
-      if (!tooltip) return;
+      if (!tooltip || !item) return;
       
-      tooltip.className = `poe-item-card-tooltip active-tooltip rarity-${item.rarity.toLowerCase()}`;
+      const rarity = (item.rarity || "Rare").toLowerCase();
+      tooltip.className = `poe-item-card-tooltip active-tooltip rarity-${rarity}`;
       
       // Calculate cursor absolute offsets
       let x = window.event?.clientX || 100;
@@ -2545,9 +2546,9 @@ Extra structure & instructions: ${bardInstructions}`;
       tooltip.style.top = `${y - 120}px`;
       
       tooltip.innerHTML = `
-        <div class="tooltip-header rarity-${item.rarity.toLowerCase()}">
-          <div class="header-name">${item.name}</div>
-          <div class="header-base">${item.base}</div>
+        <div class="tooltip-header rarity-${rarity}">
+          <div class="header-name">${item.name || "Item"}</div>
+          <div class="header-base">${item.base || "Gear"}</div>
         </div>
         <div class="tooltip-body">
           <div class="tooltip-requirements">
@@ -2555,7 +2556,7 @@ Extra structure & instructions: ${bardInstructions}`;
           </div>
           <div class="tooltip-dividers"></div>
           <div class="tooltip-affixes">
-            ${item.affixes.map(af => `<div class="affix-line">${af}</div>`).join("")}
+            ${(item.affixes || []).map(af => `<div class="affix-line">${af}</div>`).join("")}
           </div>
         </div>
       `;

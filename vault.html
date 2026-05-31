@@ -3024,21 +3024,26 @@
     }
 
     // Interactive PoE Styled Tooltips Logic
+    // Interactive PoE Styled Tooltips Logic
     function showPoeTooltip(item) {
-      document.getElementById('tooltipTitle').textContent = item.name;
-      document.getElementById('tooltipBase').textContent = item.base;
-      document.getElementById('tooltipRarity').textContent = item.rarity;
-      document.getElementById('tooltipLevel').textContent = item.level;
-      document.getElementById('tooltipItemLevel').textContent = item.ilvl;
+      if (!item) return;
+      const rarity = (item.rarity || "Rare");
+      const rarityLower = rarity.toLowerCase();
+      
+      document.getElementById('tooltipTitle').textContent = item.name || "Item";
+      document.getElementById('tooltipBase').textContent = item.base || "Gear";
+      document.getElementById('tooltipRarity').textContent = rarity;
+      document.getElementById('tooltipLevel').textContent = item.level || 60;
+      document.getElementById('tooltipItemLevel').textContent = item.ilvl || 80;
       
       const titleEl = document.getElementById('tooltipTitle');
       const baseEl = document.getElementById('tooltipBase');
       const badgeEl = document.getElementById('tooltipRarity');
       
       let color = '#af6025';
-      if (item.rarity.toLowerCase() === 'rare') color = '#f7d05e';
-      else if (item.rarity.toLowerCase() === 'magic') color = '#548cf7';
-      else if (item.rarity.toLowerCase() === 'normal') color = '#cbd5e1';
+      if (rarityLower === 'rare') color = '#f7d05e';
+      else if (rarityLower === 'magic') color = '#548cf7';
+      else if (rarityLower === 'normal') color = '#cbd5e1';
       
       titleEl.style.color = color;
       baseEl.style.color = color;
@@ -3069,7 +3074,7 @@
       const affixesEl = document.getElementById('tooltipAffixes');
       affixesEl.innerHTML = '';
       
-      const isUnidentifiedUnique = item.rarity.toLowerCase() === 'unique' && item.name.toLowerCase() === item.base.toLowerCase();
+      const isUnidentifiedUnique = rarityLower === 'unique' && (item.name || "").toLowerCase() === (item.base || "").toLowerCase();
       
       if (isUnidentifiedUnique) {
         const unIdDiv = document.createElement('div');
@@ -3082,7 +3087,7 @@
         affixesEl.appendChild(unIdDiv);
         
         let rangeMods = [];
-        const baseLower = item.base.toLowerCase();
+        const baseLower = (item.base || "").toLowerCase();
         
         if (baseLower.includes("heavy belt") || baseLower.includes("mageblood")) {
           rangeMods = [
@@ -3127,7 +3132,7 @@
           div.textContent = mod;
           affixesEl.appendChild(div);
         });
-      } else if (item.rarity.toLowerCase() === 'rare' && (item.affixes.length === 0 || item.affixes[0] === "" || item.affixes[0].toLowerCase().includes("unidentified"))) {
+      } else if (rarityLower === 'rare' && ((item.affixes || []).length === 0 || item.affixes[0] === "" || item.affixes[0].toLowerCase().includes("unidentified"))) {
         const unIdDiv = document.createElement('div');
         unIdDiv.style.color = '#ef4444';
         unIdDiv.style.fontWeight = 'bold';
@@ -4080,7 +4085,7 @@
         img.className = "poe-inventory-slot-icon";
         if (item) {
           img.src = item.url || getIconUrlFromBase(item.base);
-          img.onerror = () => handleIconLoadError(img, item.base, item.rarity.toLowerCase() === "unique");
+          img.onerror = () => handleIconLoadError(img, item.base, (item.rarity || "Rare").toLowerCase() === "unique");
         } else {
           img.src = getIconUrlFromBase(label);
           img.style.opacity = "0.15";
