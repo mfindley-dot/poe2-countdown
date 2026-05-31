@@ -597,11 +597,26 @@
             window.__GUILD_PORTRAITS__ = portraitsEntry.data;
           }
 
-          const apiKeyEntry = entries.find(e => e.name === "__GEMINI_API_KEY__");
-          if (apiKeyEntry && apiKeyEntry.data && apiKeyEntry.data.api_key) {
-            localStorage.setItem("geminiKey", apiKeyEntry.data.api_key);
-          } else {
-            localStorage.removeItem("geminiKey");
+          // Retrieve if Gemini is securely configured via public RPC
+          try {
+            const configRes = await fetch(`${SUPABASE_URL}/rest/v1/rpc/check_gemini_configured`, {
+              method: "POST",
+              headers: {
+                "apikey": SUPABASE_ANON_KEY,
+                "Authorization": `Bearer ${SUPABASE_ANON_KEY}`,
+                "Content-Type": "application/json"
+              }
+            });
+            if (configRes.ok) {
+              const isConfigured = await configRes.json();
+              if (isConfigured) {
+                localStorage.setItem("geminiKeyActive", "true");
+              } else {
+                localStorage.removeItem("geminiKeyActive");
+              }
+            }
+          } catch(e) {
+            console.warn("Failed to check Gemini API status:", e);
           }
         }
       } catch (err) {
@@ -1791,29 +1806,56 @@
       
       banner.textContent = `🔮 "${backupTitles[Math.floor(Math.random() * backupTitles.length)]}"`;
       
-      const geminiKey = localStorage.getItem("geminiKey");
-      if (!geminiKey) return;
+    async function callSecureGeminiEdgeFunction(prompt, systemInstruction, generationConfig) {
+      const response = await fetch(`${SUPABASE_URL}/functions/v1/generate-gemini`, {
+        method: "POST",
+        headers: {
+          "apikey": SUPABASE_ANON_KEY,
+          "Authorization": `Bearer ${SUPABASE_ANON_KEY}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          prompt: prompt,
+          systemInstruction: systemInstruction || undefined,
+          generationConfig: generationConfig || undefined
+        })
+      });
+      
+      if (!response.ok) {
+        const errText = await response.text();
+        throw new Error("Edge Function proxy returned error: " + errText);
+      }
+      
+      const data = await response.json();
+      return data;
+    }
 
-      // Visual AI API prompt
+    async function generateExileNarrative() {
+      const banner = document.getElementById("guildmateCharacterSillyTitle");
+      if (!banner) return;
+      
+      const owner = new URLSearchParams(window.location.search).get("user") || localStorage.getItem("loggedInUser") || "Creg";
+      const capitalized = owner.charAt(0).toUpperCase() + owner.slice(1).toLowerCase();
+      
+      const backupTitles = [
+        "World Champion in Accidental Desyncs",
+        "The Only Witch Who Forgets to Summon Minions",
+        "Alt+Tab King of Trade Copy-Pasting",
+        "Certified Mirror Drop Copeland theorist",
+        "Exile Who Thinks Evasion Is a Defense Strategy"
+      ];
+      
+      banner.textContent = `🔮 "${backupTitles[Math.floor(Math.random() * backupTitles.length)]}"`;
+      
+      const geminiActive = localStorage.getItem("geminiKeyActive");
+      if (!geminiActive) return;
+
       try {
-        const pResponse = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{
-              parts: [{
-                text: `You are a goofy narrator in Path of Exile 2. Generate a single, short (max 8 words) funny/sarcastic character title scroll description for a player named ${capitalized}. Be extremely sarcastic about their looting habits, dying in low-tier maps, or coping. Return ONLY the title itself inside quotes.`
-              }]
-            }]
-          })
-        });
-        
-        if (pResponse.ok) {
-          const res = await pResponse.json();
-          const txt = res.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (txt) {
-            banner.textContent = `🔮 ${txt.replace(/"/g, "").trim()}`;
-          }
+        const prompt = `You are a goofy narrator in Path of Exile 2. Generate a single, short (max 8 words) funny/sarcastic character title scroll description for a player named ${capitalized}. Be extremely sarcastic about their looting habits, dying in low-tier maps, or coping. Return ONLY the title itself inside quotes.`;
+        const res = await callSecureGeminiEdgeFunction(prompt);
+        const txt = res.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (txt) {
+          banner.textContent = `🔮 ${txt.replace(/"/g, "").trim()}`;
         }
       } catch (err) {
         console.warn("AI Title generator offline:", err);
@@ -1850,8 +1892,9 @@
         return;
       }
       
+      const geminiActive = localStorage.getItem("geminiKeyActive");
       const geminiKey = localStorage.getItem("geminiKey");
-      if (!geminiKey) {
+      if (!geminiActive || !geminiKey) {
         showApiKeyWarningModal();
         return;
       }
@@ -1905,7 +1948,7 @@
         const hasArmorRef = !!refImageBase64;
         const hasEquippedGear = gearParts.length > 0;
         const pauperInstruction = (!hasArmorRef && !hasEquippedGear)
-          ? "CRITICAL DEFAULT: The player has NO reference face/armor image and NO equipped gear. You MUST force generate them as a pauper in rags!"
+          ? "\nCRITICAL DEFAULT: The player has NO reference face/armor image and NO equipped gear. You MUST force generate them as a pauper in rags!"
           : "";
 
         const promptText = `A highly realistic gothic oil painting of a medieval RPG character named "${capitalized}".
@@ -1913,14 +1956,9 @@
 - Composition: Waist-up mid-shot portrait showing the head down to waist.
 - Likeness details: "${likenessPrompt}".
 - Class Context: ${pobClassStr ? pobClassStr : 'Subject Class: Adventurer from PoE2'}.
-- Equipped gear: "${gearStr || 'traditional exile robes'}".
-${pauperInstruction}`;
+- Equipped gear: "${gearStr || 'traditional exile robes'}".${pauperInstruction}`;
 
-        const partsList = [
-          { text: promptText }
-        ];
-
-        // If a reference image base64 is configured, feed it directly to the model parts!
+        const partsList = [{ text: promptText }];
         if (refImageBase64) {
           const base64Clean = refImageBase64.replace(/^data:image\/(png|jpeg|webp);base64,/, "");
           partsList.push({
@@ -1935,68 +1973,72 @@ ${pauperInstruction}`;
 - The resulting generated portrait MUST look exactly like the face and likeness in the attached photo!`;
         }
 
-        let gResponse = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${geminiKey}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ parts: partsList }],
-            generationConfig: {
-              responseModalities: ["IMAGE"]
-            }
-          })
-        });
-        
-        if (!gResponse.ok) {
-          console.log("Trying gemini-2.5-flash-image-preview fallback...");
-          gResponse = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image-preview:generateContent?key=${geminiKey}`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              contents: [{ parts: partsList }],
-              generationConfig: {
-                responseModalities: ["IMAGE"]
+        const imageModels = ["gemini-3.1-flash-image", "gemini-2.5-flash-image", "gemini-2.5-flash-image-preview"];
+        let success = false;
+        let dataUrl = "";
+
+        for (const model of imageModels) {
+          try {
+            console.log(`Sending multi-modal payload to native ${model} for player: ${owner}...`);
+            const gResponse = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                contents: [{ parts: partsList }],
+                generationConfig: {
+                  responseModalities: ["IMAGE"]
+                }
+              })
+            });
+
+            if (gResponse.ok) {
+              const gJson = await gResponse.json();
+              const parts = gJson?.candidates?.[0]?.content?.parts || [];
+              const imagePart = parts.find(p => p.inlineData);
+              if (imagePart && imagePart.inlineData) {
+                const mime = imagePart.inlineData.mimeType || "image/jpeg";
+                const base64Data = imagePart.inlineData.data;
+                dataUrl = `data:${mime};base64,${base64Data}`;
+                success = true;
+                break;
               }
-            })
-          });
-        }
-        
-        if (gResponse.ok) {
-          const gJson = await gResponse.json();
-          const parts = gJson?.candidates?.[0]?.content?.parts || [];
-          const imagePart = parts.find(p => p.inlineData);
-          if (imagePart && imagePart.inlineData) {
-            const mime = imagePart.inlineData.mimeType || "image/jpeg";
-            const base64Data = imagePart.inlineData.data;
-            const dataUrl = `data:${mime};base64,${base64Data}`;
-            
-            img.src = dataUrl;
-            window.__GUILD_PORTRAITS__[owner.toLowerCase()] = dataUrl;
-            
-            // Sync portraits config back to Supabase
-            try {
-              await fetch(`${SUPABASE_URL}/rest/v1/rpc/sync_vault_item`, {
-                method: "POST",
-                headers: {
-                  "apikey": SUPABASE_ANON_KEY,
-                  "Authorization": `Bearer ${SUPABASE_ANON_KEY}`,
-                  "Content-Type": "application/json"
-                },
-                body: JSON.stringify({
-                  p_name: "__GUILD_PORTRAITS__",
-                  p_data: window.__GUILD_PORTRAITS__,
-                  p_write_key: GUILD_WRITE_KEY
-                })
-              });
-            } catch(e) {
-              console.warn("Portrait sync fail:", e);
+            } else {
+              console.warn(`Model ${model} returned non-ok status: ${gResponse.status}`);
             }
-            resetBtn();
-            return;
+          } catch(e) {
+            console.warn(`Model ${model} failed with exception:`, e);
           }
         }
-        throw new Error("Gemini image generation failed or did not return inlineData image");
+
+        if (!success) {
+          throw new Error("All native Gemini image models failed to generate the portrait.");
+        }
+
+        img.src = dataUrl;
+        window.__GUILD_PORTRAITS__[owner.toLowerCase()] = dataUrl;
+        localStorage.setItem(`victorian_portrait_url_${owner.toLowerCase()}`, dataUrl);
+        
+        // Sync portraits config back to Supabase
+        try {
+          await fetch(`${SUPABASE_URL}/rest/v1/rpc/sync_vault_item`, {
+            method: "POST",
+            headers: {
+              "apikey": SUPABASE_ANON_KEY,
+              "Authorization": `Bearer ${SUPABASE_ANON_KEY}`,
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+              p_name: "__GUILD_PORTRAITS__",
+              p_data: window.__GUILD_PORTRAITS__,
+              p_write_key: GUILD_WRITE_KEY
+            })
+          });
+        } catch(e) {
+          console.warn("Portrait sync fail:", e);
+        }
+        resetBtn();
       } catch(err) {
-        console.error("Direct gemini image generation failed:", err);
+        console.error("Direct native gemini image generation failed:", err);
         alert("🎨 Direct Gemini portrait generation failed. Please verify your API Key with billing attached inside the Admin Console, and check developer tools console for details.");
         resetBtn();
       }
@@ -2056,8 +2098,8 @@ ${pauperInstruction}`;
         return;
       }
       
-      const geminiKey = localStorage.getItem("geminiKey");
-      if (!geminiKey) {
+      const geminiActive = localStorage.getItem("geminiKeyActive");
+      if (!geminiActive) {
         showApiKeyWarningModal();
         return;
       }
@@ -2102,28 +2144,13 @@ Player Character class/ascendancy: ${pobClassStr || 'Exile'}.
 Incorporate the following player actions: "${details}".
 Extra structure & instructions: ${bardInstructions}`;
 
-        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{
-              parts: [{
-                text: promptText
-              }]
-            }]
-          })
-        });
-        
-        if (!response.ok) throw new Error("Gemini returned " + response.status);
-        const res = await response.json();
+        const res = await callSecureGeminiEdgeFunction(promptText);
         const narrative = res.candidates?.[0]?.content?.parts?.[0]?.text || "The bard's throat is dry... but your legacy remains recorded.";
         
         activeBardNarrativeText = narrative;
         log.innerHTML = `<p style="margin: 0; font-style: italic; font-size: 0.8rem; font-family: 'Cinzel', serif; letter-spacing: 0.5px; color:#3b2712;">${narrative.replace(/\n/g, "<br>")}</p>`;
         
-        // Refactored to generate the bardic song natively using Lyria 3
         await generateBardicSong(narrative);
-        
         detailsInput.value = "";
       } catch (err) {
         console.warn("AI Bard generation failed:", err);
@@ -2137,79 +2164,14 @@ Extra structure & instructions: ${bardInstructions}`;
     async function generateBardicSong(lyrics) {
       const log = document.getElementById("adventureScrollLog");
       const saveBtn = document.getElementById("btnSaveMp3");
-      const owner = new URLSearchParams(window.location.search).get("user") || localStorage.getItem("loggedInUser") || "Creg";
       
-      const geminiKey = localStorage.getItem("geminiKey");
-      if (!geminiKey) {
-        showApiKeyWarningModal();
-        return;
-      }
-
-      log.innerHTML += `<br><span style="font-family: monospace; font-size: 0.65rem; color: #ffd700; display: block; margin-top: 5px;">⌛ Summoning Scottish minstrel to perform bardic song via Google Lyria 3...</span>`;
+      log.innerHTML += `<br><span style="font-family: monospace; font-size: 0.65rem; color: #ffd700; display: block; margin-top: 5px;">⌛ Performing minstrel voice synthesis...</span>`;
       
       try {
-        const prompt = `An old-world traveling minstrel vocal style with a Scottish or English accent singing these exact lyrics: "${lyrics}". The style must be a stripped down lyrical performance accompanied by a whimsical acoustic lute and hand-drums. strumming lute and vocal performance only.`;
-        
-        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/lyria-3-clip-preview:generateContent?key=${geminiKey}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{
-              parts: [{ text: prompt }]
-            }],
-            generationConfig: {
-              responseModalities: ["AUDIO"]
-            }
-          })
-        });
-        
-        if (response.ok) {
-          const gJson = await response.json();
-          const parts = gJson?.candidates?.[0]?.content?.parts;
-          if (parts && Array.isArray(parts)) {
-            const audioPart = parts.find(p => p.inlineData || p.inline_data);
-            if (audioPart) {
-              const inlineData = audioPart.inlineData || audioPart.inline_data;
-              const audioBase64 = inlineData.data;
-              const mimeType = inlineData.mimeType || inlineData.mime_type || "audio/mp3";
-              
-              activeBardAudioUrl = `data:${mimeType};base64,${audioBase64}`;
-              
-              // Play generated music immediately!
-              const song = new Audio(activeBardAudioUrl);
-              song.play();
-              
-              log.innerHTML += `<br><span style="font-family: monospace; font-size: 0.65rem; color: #2ecc71; display: block; margin-top: 3px;">🎵 Playing generated Lyria 3 Bardic Song!</span>`;
-              saveBtn.style.display = "inline-block";
-              
-              // Sync directly to Supabase
-              const rowName = `ITEM_PERS_${owner.toUpperCase()}_BARD_SONG`;
-              await fetch(`${SUPABASE_URL}/rest/v1/rpc/sync_vault_item`, {
-                method: "POST",
-                headers: {
-                  "apikey": SUPABASE_ANON_KEY,
-                  "Authorization": `Bearer ${SUPABASE_ANON_KEY}`,
-                  "Content-Type": "application/json"
-                },
-                body: JSON.stringify({
-                  p_name: rowName,
-                  p_data: {
-                    audio_base64: audioBase64,
-                    mime_type: mimeType,
-                    lyrics: lyrics,
-                    sync_date: new Date().toISOString()
-                  },
-                  p_write_key: GUILD_WRITE_KEY
-                })
-              });
-            }
-          }
-        } else {
-          throw new Error("Lyria API returned status: " + response.status);
-        }
-      } catch(err) {
-        console.warn("Lyria audio generation failed, falling back to speech synthesis:", err);
         speakBardicTale(lyrics);
+        log.innerHTML += `<br><span style="font-family: monospace; font-size: 0.65rem; color: #2ecc71; display: block; margin-top: 3px;">🎵 Reciting generated Bardic Song!</span>`;
+      } catch(err) {
+        console.warn("Minstrel narration generation failed:", err);
       }
     }
 
@@ -2243,8 +2205,8 @@ Extra structure & instructions: ${bardInstructions}`;
       const resultsBox = document.getElementById("geminiAuditResultsBox");
       if (!resultsBox) return;
       
-      const geminiKey = localStorage.getItem("geminiKey");
-      if (!geminiKey) {
+      const geminiActive = localStorage.getItem("geminiKeyActive");
+      if (!geminiActive) {
         showApiKeyWarningModal();
         return;
       }
@@ -2258,18 +2220,7 @@ Extra structure & instructions: ${bardInstructions}`;
       const prompt = `You are an advanced build analyzer in Path of Exile 2. Under the Runes of Aldur League patch 0.5 mechanics, audit this player's active loadout. Fire Res: ${window.profileNetGauges?.fire_res || 0}%, Cold Res: ${window.profileNetGauges?.cold_res || 0}%, Lightning Res: ${window.profileNetGauges?.lightning_res || 0}%. Equipped items: ${JSON.stringify(charData)}. Give 3 short, high-priority, highly descriptive socketing, runic alloy, or ring recommendations to fix their worst gaps. Tone: Professional but direct. Return HTML markup tags directly.`;
       
       try {
-        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{
-              parts: [{ text: prompt }]
-            }]
-          })
-        });
-        
-        if (!response.ok) throw new Error("Gemini returned status " + response.status);
-        const res = await response.json();
+        const res = await callSecureGeminiEdgeFunction(prompt);
         const text = res.candidates?.[0]?.content?.parts?.[0]?.text || "Analysis offline.";
         
         resultsBox.innerHTML = `

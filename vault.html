@@ -1799,11 +1799,26 @@
             window.__GUILD_PORTRAITS__ = portraitsEntry.data;
           }
 
-          const apiKeyEntry = entries.find(e => e.name === "__GEMINI_API_KEY__");
-          if (apiKeyEntry && apiKeyEntry.data && apiKeyEntry.data.api_key) {
-            localStorage.setItem("geminiKey", apiKeyEntry.data.api_key);
-          } else {
-            localStorage.removeItem("geminiKey");
+          // Retrieve if Gemini is securely configured via public RPC
+          try {
+            const configRes = await fetch(`${SUPABASE_URL}/rest/v1/rpc/check_gemini_configured`, {
+              method: "POST",
+              headers: {
+                "apikey": SUPABASE_ANON_KEY,
+                "Authorization": `Bearer ${SUPABASE_ANON_KEY}`,
+                "Content-Type": "application/json"
+              }
+            });
+            if (configRes.ok) {
+              const isConfigured = await configRes.json();
+              if (isConfigured) {
+                localStorage.setItem("geminiKeyActive", "true");
+              } else {
+                localStorage.removeItem("geminiKeyActive");
+              }
+            }
+          } catch(e) {
+            console.warn("Failed to check Gemini API status:", e);
           }
 
           const vaultEntry = entries.find(e => e.name === "__GUILD_VAULT__");
@@ -4330,14 +4345,38 @@
       }
     }
 
+    async function callSecureGeminiEdgeFunction(prompt, systemInstruction, generationConfig) {
+      const response = await fetch(`${SUPABASE_URL}/functions/v1/generate-gemini`, {
+        method: "POST",
+        headers: {
+          "apikey": SUPABASE_ANON_KEY,
+          "Authorization": `Bearer ${SUPABASE_ANON_KEY}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          prompt: prompt,
+          systemInstruction: systemInstruction || undefined,
+          generationConfig: generationConfig || undefined
+        })
+      });
+      
+      if (!response.ok) {
+        const errText = await response.text();
+        throw new Error("Edge Function proxy returned error: " + errText);
+      }
+      
+      const data = await response.json();
+      return data;
+    }
+
     async function runGeminiBuildAudit() {
       const loggedInUser = localStorage.getItem("loggedInUser") || "Mike";
-      const key = localStorage.getItem("geminiKey");
+      const geminiActive = localStorage.getItem("geminiKeyActive");
       
       const resultsBox = document.getElementById("geminiAuditResultsBox");
       if (!resultsBox) return;
       
-      if (!key) {
+      if (!geminiActive) {
         showApiKeyWarningModal();
         resultsBox.style.display = "none";
         return;
@@ -4362,18 +4401,12 @@
           pobItems: pobProfileStr ? JSON.parse(pobProfileStr).items : "Default setups"
         };
         
-        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${key}`;
-        
-        const payload = {
-          contents: [{
-            parts: [{ text: `Run a deep theorycrafting audit on my equipped character gear vs. my target Path of Building details under Patch 0.5 Runes of Aldur League:\n\n${JSON.stringify(promptContext)}` }]
-          }],
-          systemInstruction: {
-            parts: [{ text: `You are an expert Path of Exile 2 Theorycrafter and Build Auditor.
+        const resJson = await callSecureGeminiEdgeFunction(
+          `Run a deep theorycrafting audit on my equipped character gear vs. my target Path of Building details under Patch 0.5 Runes of Aldur League:\n\n${JSON.stringify(promptContext)}`,
+          `You are an expert Path of Exile 2 Theorycrafter and Build Auditor.
 PATCH CONTEXT: Path of Exile 2 (Patch 0.5 - Runes of Aldur League).
-INSTRUCTION: Evaluate the player's equipped items against their pasted Path of Building target stats. Identify deficiencies, gear mismatch rating, and recommend prioritized gear replacements. Focus on core PoE2 fundamentals: 75% elemental resistance caps, attribute requirements for high-level skill gems, evasion/armour scaling, and rune socketing (Iron, Gold, and Stone runes). Bias advice strictly toward recent Patch 0.5 mechanics (verisium upgrades, runic alloys, gold rune buffs). Reject deprecated or nerfed legacy modifiers from earlier versions. Return a structured JSON response.` }]
-          },
-          generationConfig: {
+INSTRUCTION: Evaluate the player's equipped items against their pasted Path of Building target stats. Identify deficiencies, gear mismatch rating, and recommend prioritized gear replacements. Focus on core PoE2 fundamentals: 75% elemental resistance caps, attribute requirements for high-level skill gems, evasion/armour scaling, and rune socketing (Iron, Gold, and Stone runes). Bias advice strictly toward recent Patch 0.5 mechanics (verisium upgrades, runic alloys, gold rune buffs). Reject deprecated or nerfed legacy modifiers from earlier versions. Return a structured JSON response.`,
+          {
             responseMimeType: "application/json",
             responseSchema: {
               type: "OBJECT",
@@ -4397,19 +4430,8 @@ INSTRUCTION: Evaluate the player's equipped items against their pasted Path of B
               required: ["upgrade_priorities", "defensive_analysis", "runic_alloy_suggestions", "pob_alignment_rating", "theorycrafting_notes"]
             }
           }
-        };
+        );
         
-        const res = await fetch(apiUrl, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload)
-        });
-        
-        if (!res.ok) {
-          throw new Error("Gemini returned status " + res.status);
-        }
-        
-        const resJson = await res.json();
         const audit = JSON.parse(resJson.candidates[0].content.parts[0].text);
         
         resultsBox.innerHTML = `
@@ -4664,9 +4686,9 @@ INSTRUCTION: Evaluate the player's equipped items against their pasted Path of B
       }
       
       const capitalizedOwner = activeOwner.charAt(0).toUpperCase() + activeOwner.slice(1).toLowerCase();
-      const key = localStorage.getItem("geminiKey");
+      const geminiActive = localStorage.getItem("geminiKeyActive");
       
-      if (!key) {
+      if (!geminiActive) {
         const classTitles = {
           "witch": ["Queen of the Dead", "Mistress of Bone-Zone", "Accidental Minion Exploder", "Chaos Gremlin"],
           "ranger": ["Speedy Glass Cannon", "Portal Scroll Hoarder", "Arrow Spammer Extraordinaire", "Kiting Coward"],
@@ -4720,24 +4742,10 @@ Context:
 - Format: "[Silly Title Description]" (e.g. "Grand Duke of Dork").
 - Respond with ONLY the title itself, no quotes, no extra words.`;
 
-        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${key}`;
-        const res = await fetch(apiUrl, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { maxOutputTokens: 20 }
-          })
-        });
-        
-        if (res.ok) {
-          const resJson = await res.json();
-          let titleText = resJson.candidates[0].content.parts[0].text.trim();
-          titleText = titleText.replace(/^["']|["']$/g, "");
-          titleEl.textContent = `⚔️ ${titleText} ⚔️`;
-        } else {
-          throw new Error();
-        }
+        const resJson = await callSecureGeminiEdgeFunction(prompt, undefined, { maxOutputTokens: 20 });
+        let titleText = resJson.candidates[0].content.parts[0].text.trim();
+        titleText = titleText.replace(/^["']|["']$/g, "");
+        titleEl.textContent = `⚔️ ${titleText} ⚔️`;
       } catch(err) {
         titleEl.textContent = `⚔️ The Legendary Sovereign of Aldur ⚔️`;
       }
@@ -4755,6 +4763,7 @@ Context:
       }
       
       const lowerOwner = activeOwner.toLowerCase();
+      const capitalizedOwner = activeOwner.charAt(0).toUpperCase() + activeOwner.slice(1).toLowerCase();
       
       if (!forceRegen) {
         const cachedLocal = localStorage.getItem(`victorian_portrait_url_${lowerOwner}`);
@@ -4770,36 +4779,27 @@ Context:
         }
       }
       
+      const geminiActive = localStorage.getItem("geminiKeyActive");
       const geminiKey = localStorage.getItem("geminiKey");
-      if (!geminiKey) {
+      if (!geminiActive || !geminiKey) {
         showApiKeyWarningModal();
         return;
       }
       
       let likeness = "A Path of Exile adventurer";
-      try {
-        const storedConfig = localStorage.getItem("__GUILD_ADMIN_CONFIG__");
-        if (storedConfig) {
-          const parsed = JSON.parse(storedConfig);
-          const activeConf = parsed[lowerOwner];
-          if (activeConf && activeConf.portrait_prompt) {
-            likeness = activeConf.portrait_prompt;
-          }
-        }
-      } catch(e){}
-      
       let refImageBase64 = "";
       try {
         const storedConfig = localStorage.getItem("__GUILD_ADMIN_CONFIG__");
         if (storedConfig) {
           const parsed = JSON.parse(storedConfig);
           const activeConf = parsed[lowerOwner];
-          if (activeConf && activeConf.reference_image) {
-            refImageBase64 = activeConf.reference_image;
+          if (activeConf) {
+            likeness = activeConf.portrait_prompt || likeness;
+            refImageBase64 = activeConf.reference_image || "";
           }
         }
       } catch(e){}
-
+      
       // Build dynamic equipped gear details from window.charGearData
       const charData = (window.charGearData && window.charGearData[lowerOwner]) || {};
       const gearParts = [];
@@ -4823,91 +4823,96 @@ Context:
         } catch(e) {}
       }
 
-      const promptText = `A highly realistic gothic oil painting of a medieval RPG character named "${activeOwner}".
+      try {
+        const hasArmorRef = !!refImageBase64;
+        const hasEquippedGear = gearParts.length > 0;
+        const pauperInstruction = (!hasArmorRef && !hasEquippedGear)
+          ? "\nCRITICAL DEFAULT: The player has NO reference face/armor image and NO equipped gear. You MUST force generate them as a pauper in rags!"
+          : "";
+
+        const promptText = `A highly realistic gothic oil painting of a medieval RPG character named "${capitalizedOwner}".
 - Style: Rich colors, deep dramatic shadows, cinematic candlelight lighting, oil on canvas, highly detailed masterpiece.
 - Composition: Waist-up mid-shot portrait showing the head down to waist.
 - Likeness details: "${likeness}".
 - Class Context: ${pobClassStr ? pobClassStr : 'Subject Class: Adventurer from PoE2'}.
-- Equipped gear: "${gearStr || 'traditional exile robes'}".`;
+- Equipped gear: "${gearStr || 'traditional exile robes'}".${pauperInstruction}`;
 
-      const partsList = [
-        { text: promptText }
-      ];
-
-      if (refImageBase64) {
-        const base64Clean = refImageBase64.replace(/^data:image\/(png|jpeg|webp);base64,/, "");
-        partsList.push({
-          inlineData: {
-            mimeType: "image/jpeg",
-            data: base64Clean
-          }
-        });
-        partsList[0].text += `\nCRITICAL FACIAL LIKENESS MATCH:
+        const partsList = [{ text: promptText }];
+        if (refImageBase64) {
+          const base64Clean = refImageBase64.replace(/^data:image\/(png|jpeg|webp);base64,/, "");
+          partsList.push({
+            inlineData: {
+              mimeType: "image/jpeg",
+              data: base64Clean
+            }
+          });
+          partsList[0].text += `\nCRITICAL FACIAL LIKENESS MATCH:
 - Carefully analyze the face in the attached photo.
 - You MUST explicitly copy their exact gender, hair style, hair color, presence of glasses (glasses must be explicitly described in the portrait!), stubble, face shape, and expression.
 - The resulting generated portrait MUST look exactly like the face and likeness in the attached photo!`;
-      }
-
-      try {
-        let gResponse = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${geminiKey}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ parts: partsList }],
-            generationConfig: {
-              responseModalities: ["IMAGE"]
-            }
-          })
-        });
-
-        if (!gResponse.ok) {
-          console.log("Trying gemini-2.5-flash-image-preview fallback in vault.html...");
-          gResponse = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image-preview:generateContent?key=${geminiKey}`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              contents: [{ parts: partsList }],
-              generationConfig: {
-                responseModalities: ["IMAGE"]
-              }
-            })
-          });
         }
 
-        if (gResponse.ok) {
-          const gJson = await gResponse.json();
-          const parts = gJson?.candidates?.[0]?.content?.parts || [];
-          const imagePart = parts.find(p => p.inlineData);
-          if (imagePart && imagePart.inlineData) {
-            const mime = imagePart.inlineData.mimeType || "image/jpeg";
-            const base64Data = imagePart.inlineData.data;
-            const dataUrl = `data:${mime};base64,${base64Data}`;
+        const imageModels = ["gemini-3.1-flash-image", "gemini-2.5-flash-image", "gemini-2.5-flash-image-preview"];
+        let success = false;
+        let dataUrl = "";
 
-            imgEl.src = dataUrl;
-            localStorage.setItem(`victorian_portrait_url_${lowerOwner}`, dataUrl);
-            
-            if (!window.__GUILD_PORTRAITS__) window.__GUILD_PORTRAITS__ = {};
-            window.__GUILD_PORTRAITS__[lowerOwner] = dataUrl;
-
-            await fetch(`${SUPABASE_URL}/rest/v1/rpc/sync_vault_item`, {
+        for (const model of imageModels) {
+          try {
+            console.log(`Sending multi-modal payload to native ${model} for player: ${lowerOwner}...`);
+            const gResponse = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`, {
               method: "POST",
-              headers: {
-                "apikey": SUPABASE_ANON_KEY,
-                "Authorization": `Bearer ${SUPABASE_ANON_KEY}`,
-                "Content-Type": "application/json"
-              },
+              headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
-                p_name: "__GUILD_PORTRAITS__",
-                p_data: window.__GUILD_PORTRAITS__,
-                p_write_key: GUILD_WRITE_KEY
+                contents: [{ parts: partsList }],
+                generationConfig: {
+                  responseModalities: ["IMAGE"]
+                }
               })
             });
-            return;
+
+            if (gResponse.ok) {
+              const gJson = await gResponse.json();
+              const parts = gJson?.candidates?.[0]?.content?.parts || [];
+              const imagePart = parts.find(p => p.inlineData);
+              if (imagePart && imagePart.inlineData) {
+                const mime = imagePart.inlineData.mimeType || "image/jpeg";
+                const base64Data = imagePart.inlineData.data;
+                dataUrl = `data:${mime};base64,${base64Data}`;
+                success = true;
+                break;
+              }
+            } else {
+              console.warn(`Model ${model} returned non-ok status: ${gResponse.status}`);
+            }
+          } catch(e) {
+            console.warn(`Model ${model} failed with exception:`, e);
           }
         }
-        throw new Error("Direct image generation in vault.html returned non-ok or empty image");
+
+        if (!success) {
+          throw new Error("All native Gemini image models failed to generate the portrait.");
+        }
+
+        imgEl.src = dataUrl;
+        localStorage.setItem(`victorian_portrait_url_${lowerOwner}`, dataUrl);
+        if (!window.__GUILD_PORTRAITS__) window.__GUILD_PORTRAITS__ = {};
+        window.__GUILD_PORTRAITS__[lowerOwner] = dataUrl;
+
+        await fetch(`${SUPABASE_URL}/rest/v1/rpc/sync_vault_item`, {
+          method: "POST",
+          headers: {
+            "apikey": SUPABASE_ANON_KEY,
+            "Authorization": `Bearer ${SUPABASE_ANON_KEY}`,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            p_name: "__GUILD_PORTRAITS__",
+            p_data: window.__GUILD_PORTRAITS__,
+            p_write_key: GUILD_WRITE_KEY
+          })
+        });
       } catch(err) {
-        console.error("Direct gemini image generation in vault.html failed:", err);
+        console.error("Direct native gemini image generation failed in vault.html:", err);
         alert("🎨 Direct Gemini portrait generation failed. Please verify your API Key with billing attached inside the Admin Console, and check developer tools console for details.");
       }
 
