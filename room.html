@@ -827,9 +827,12 @@
                   </div>
                 </div>
                 
-                <div style="display: flex; gap: 8px; justify-content: center; margin-top: 5px;">
+                <div style="display: flex; gap: 8px; justify-content: center; margin-top: 5px; flex-wrap: wrap;">
                   <button id="btnGenerateAdventure" onclick="generateBardicTale()" class="gothic-btn" style="border-color: #ffd700; color: #ffd700; font-weight: bold; font-size: 0.7rem; padding: 6px 15px; cursor: pointer;">
                     🎙️ HEAR MY TALE! (SUBMIT)
+                  </button>
+                  <button id="btnComposeMusic" onclick="composeBardicMusic()" class="gothic-btn" style="border-color: #ffd700; color: #ffd700; font-weight: bold; font-size: 0.7rem; padding: 6px 15px; cursor: pointer; display: none;">
+                    🎶 COMPOSE SONG (LYRIA)
                   </button>
                   <button id="btnSaveMp3" onclick="downloadBardicAudio()" class="gothic-btn" style="border-color: #2ecc71; color: #2ecc71; font-size: 0.7rem; padding: 6px 15px; display: none; cursor: pointer; font-weight: bold;">
                     💾 SAVE (AS MP3)
@@ -2897,6 +2900,8 @@
       btn.textContent = "⌛ THE BARD IS THEORYCRAFTING STORY...";
       log.innerHTML = `<span style="font-family: monospace; font-size: 0.72rem; color: #a2a1a0;">⌛ Singing the song of the constellation dust...</span>`;
       saveBtn.style.display = "none";
+      const composeBtn = document.getElementById("btnComposeMusic");
+      if (composeBtn) composeBtn.style.display = "none";
       
       const owner = new URLSearchParams(window.location.search).get("user") || localStorage.getItem("loggedInUser") || "Creg";
       const matchedProfile = PROFILES_LIST.find(p => p.toLowerCase() === owner.toLowerCase());
@@ -2947,6 +2952,9 @@ Extra structure & instructions: ${bardInstructions}`;
         activeBardNarrativeText = narrative;
         log.innerHTML = `<p style="margin: 0; font-style: italic; font-size: 0.8rem; font-family: 'Cinzel', serif; letter-spacing: 0.5px; color:#3b2712;">${narrative.replace(/\n/g, "<br>")}</p>`;
         
+        const composeBtn = document.getElementById("btnComposeMusic");
+        if (composeBtn) composeBtn.style.display = "inline-block";
+        
         await generateBardicSong(narrative);
         detailsInput.value = "";
       } catch (err) {
@@ -2967,6 +2975,11 @@ Extra structure & instructions: ${bardInstructions}`;
       try {
         speakBardicTale(lyrics);
         log.innerHTML += `<br><span style="font-family: monospace; font-size: 0.65rem; color: #2ecc71; display: block; margin-top: 3px;">🎵 Reciting generated Bardic Song!</span>`;
+        
+        // Symmetrically set up TTS saving capability
+        const shortText = lyrics.substring(0, 200);
+        activeBardAudioUrl = `https://translate.google.com/translate_tts?ie=UTF-8&tl=en&client=tw-ob&q=${encodeURIComponent(shortText)}`;
+        saveBtn.style.display = "inline-block";
       } catch(err) {
         console.warn("Minstrel narration generation failed:", err);
       }
@@ -2976,7 +2989,7 @@ Extra structure & instructions: ${bardInstructions}`;
       if (!('speechSynthesis' in window)) return;
       window.speechSynthesis.cancel(); // Stop active voices
       
-      const utter = new SpeechSynthesisUtterance(text.substring(0, 320));
+      const utter = new SpeechSynthesisUtterance(text);
       utter.pitch = 0.82; // low, resonant pitch
       utter.rate = 0.88;  // slow, heroic dramatic tempo
       
@@ -2988,13 +3001,107 @@ Extra structure & instructions: ${bardInstructions}`;
       window.speechSynthesis.speak(utter);
     }
 
+    async function composeBardicMusic() {
+      const btn = document.getElementById("btnComposeMusic");
+      const log = document.getElementById("adventureScrollLog");
+      const saveBtn = document.getElementById("btnSaveMp3");
+      
+      if (!btn || !log || !saveBtn) return;
+      if (!activeBardNarrativeText) {
+        alert("⚠️ Please generate a bardic tale narrative first!");
+        return;
+      }
+      
+      btn.disabled = true;
+      btn.textContent = "⌛ COMPOSING LYRIA MUSIC...";
+      log.innerHTML += `<br><span style="font-family: monospace; font-size: 0.65rem; color: #ffd700; display: block; margin-top: 5px;">⌛ Tuning lute and summoning Google's Lyria 3 model...</span>`;
+      saveBtn.style.display = "none";
+      
+      const promptText = `Perform this highly dramatic, medieval Path of Exile 2 bardic song:
+Lyrics:
+"${activeBardNarrativeText}"
+
+Musical Style: A solo medieval minstrel singing dramatic lyrics with a warm acoustic lute or guitar. High fantasy acoustic bardic performance.`;
+
+      const generationConfig = {
+        responseModalities: ["AUDIO", "TEXT"],
+        response_modalities: ["AUDIO", "TEXT"]
+      };
+
+      try {
+        let res;
+        try {
+          console.log("Attempting music generation with lyria-3-pro-preview...");
+          res = await callSecureGeminiEdgeFunction(promptText, null, generationConfig, "lyria-3-pro-preview");
+        } catch (proErr) {
+          console.warn("lyria-3-pro-preview failed or unavailable, trying lyria-3-clip-preview...", proErr);
+          log.innerHTML += `<br><span style="font-family: monospace; font-size: 0.6rem; color: #e67e22; display: block; margin-top: 3px;">⚠️ Pro model unavailable, falling back to Clip model...</span>`;
+          res = await callSecureGeminiEdgeFunction(promptText, null, generationConfig, "lyria-3-clip-preview");
+        }
+        
+        let audioBase64 = null;
+        let mimeType = "audio/mpeg";
+        
+        if (res && res.candidates && res.candidates[0]?.content?.parts) {
+          for (const part of res.candidates[0].content.parts) {
+            if (part.inlineData) {
+              audioBase64 = part.inlineData.data;
+              if (part.inlineData.mimeType) {
+                mimeType = part.inlineData.mimeType;
+              }
+              break;
+            } else if (part.inline_data) {
+              audioBase64 = part.inline_data.data;
+              if (part.inline_data.mime_type) {
+                mimeType = part.inline_data.mime_type;
+              }
+              break;
+            }
+          }
+        }
+        
+        if (!audioBase64) {
+          throw new Error("No inline audio data found in Lyria response parts.");
+        }
+        
+        // Stop browser speech synthesis if playing
+        if (window.speechSynthesis) {
+          window.speechSynthesis.cancel();
+        }
+        
+        // Convert base64 safely into an elegant local object URL
+        const byteCharacters = atob(audioBase64);
+        const byteNumbers = new Array(byteCharacters.length);
+        for (let i = 0; i < byteCharacters.length; i++) {
+          byteNumbers[i] = byteCharacters.charCodeAt(i);
+        }
+        const byteArray = new Uint8Array(byteNumbers);
+        const blob = new Blob([byteArray], { type: mimeType });
+        activeBardAudioUrl = URL.createObjectURL(blob);
+        
+        const audio = new Audio(activeBardAudioUrl);
+        audio.play();
+        
+        log.innerHTML += `<br><span style="font-family: monospace; font-size: 0.65rem; color: #2ecc71; display: block; margin-top: 5px;">🎶 Successfully composed and playing Lyria 3 Song!</span>`;
+        saveBtn.style.display = "inline-block";
+      } catch (err) {
+        console.error("Lyria music composition failed:", err);
+        log.innerHTML += `<br><span style="font-family: monospace; font-size: 0.65rem; color: #e74c3c; display: block; margin-top: 5px;">❌ Failed to compose Lyria music: ${err.message || err}</span>`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "🎶 COMPOSE SONG (LYRIA)";
+      }
+    }
+
     function downloadBardicAudio() {
       if (!activeBardAudioUrl) return;
       const a = document.createElement("a");
       a.href = activeBardAudioUrl;
       a.target = "_blank";
       a.download = "BardsTale.mp3";
+      document.body.appendChild(a);
       a.click();
+      document.body.removeChild(a);
     }
 
     // 16. Equipped optimizer build recommendations pings

@@ -3622,9 +3622,12 @@
                 </div>
               </div>
               
-              <div style="display: flex; gap: 8px; justify-content: center; margin-top: 5px;">
+              <div style="display: flex; gap: 8px; justify-content: center; margin-top: 5px; flex-wrap: wrap;">
                 <button id="btnGenerateAdventure" onclick="generateBardicTale()" class="gothic-btn" style="border-color: #ffd700; color: #ffd700; font-weight: bold; font-size: 0.7rem; padding: 6px 15px; cursor: pointer;">
                   🎙️ HEAR MY TALE! (SUBMIT)
+                </button>
+                <button id="btnComposeMusic" onclick="composeBardicMusic()" class="gothic-btn" style="border-color: #ffd700; color: #ffd700; font-weight: bold; font-size: 0.7rem; padding: 6px 15px; cursor: pointer; display: none;">
+                  🎶 COMPOSE SONG (LYRIA)
                 </button>
                 <button id="btnSaveMp3" onclick="downloadBardicAudio()" class="gothic-btn" style="border-color: #2ecc71; color: #2ecc71; font-size: 0.7rem; padding: 6px 15px; display: none; cursor: pointer; font-weight: bold;">
                   💾 SAVE (AS MP3)
@@ -5758,6 +5761,7 @@ Context:
 
     // 5. Latest Adventures Scroll Story & Bardic TTS Engine
     let currentBardicTaleAudioUrl = "";
+    let activeBardNarrativeText = "";
 
     async function generateBardicTale() {
       const logEl = document.getElementById("adventureScrollLog");
@@ -5783,6 +5787,8 @@ Context:
       
       logEl.innerHTML = `⏳ <i>The bard closes his eyes, strumming a low chord... summoning tales of "${promptText}" in "${act}"...</i>`;
       saveBtn.style.display = "none";
+      const composeBtn = document.getElementById("btnComposeMusic");
+      if (composeBtn) composeBtn.style.display = "none";
 
       const geminiActive = localStorage.getItem("geminiKeyActive");
       if (!geminiActive) {
@@ -5837,7 +5843,10 @@ Respond with ONLY the narrative story text. No introductory remarks, no quotes.`
       }
       
       logEl.innerHTML = `✍️ <b>The Bard recounts:</b><br>"${narrativeText}"`;
+      activeBardNarrativeText = narrativeText;
       promptInput.value = "";
+      
+      if (composeBtn) composeBtn.style.display = "inline-block";
       
       speakBardicTale(narrativeText);
       
@@ -5867,12 +5876,104 @@ Respond with ONLY the narrative story text. No introductory remarks, no quotes.`
       window.speechSynthesis.speak(utterance);
     }
 
+    async function composeBardicMusic() {
+      const btn = document.getElementById("btnComposeMusic");
+      const logEl = document.getElementById("adventureScrollLog");
+      const saveBtn = document.getElementById("btnSaveMp3");
+      
+      if (!btn || !logEl || !saveBtn) return;
+      if (!activeBardNarrativeText) {
+        alert("⚠️ Please generate a bardic tale narrative first!");
+        return;
+      }
+      
+      btn.disabled = true;
+      btn.textContent = "⌛ COMPOSING LYRIA MUSIC...";
+      logEl.innerHTML += `<br><span style="font-family: monospace; font-size: 0.65rem; color: #ffd700; display: block; margin-top: 5px;">⌛ Tuning lute and summoning Google's Lyria 3 model...</span>`;
+      saveBtn.style.display = "none";
+      
+      const promptText = `Perform this highly dramatic, medieval Path of Exile 2 bardic song:
+Lyrics:
+"${activeBardNarrativeText}"
+
+Musical Style: A solo medieval minstrel singing dramatic lyrics with a warm acoustic lute or guitar. High fantasy acoustic bardic performance.`;
+
+      const generationConfig = {
+        responseModalities: ["AUDIO", "TEXT"],
+        response_modalities: ["AUDIO", "TEXT"]
+      };
+
+      try {
+        let res;
+        try {
+          console.log("Attempting music generation with lyria-3-pro-preview...");
+          res = await callSecureGeminiEdgeFunction(promptText, null, generationConfig, "lyria-3-pro-preview");
+        } catch (proErr) {
+          console.warn("lyria-3-pro-preview failed or unavailable, trying lyria-3-clip-preview...", proErr);
+          logEl.innerHTML += `<br><span style="font-family: monospace; font-size: 0.6rem; color: #e67e22; display: block; margin-top: 3px;">⚠️ Pro model unavailable, falling back to Clip model...</span>`;
+          res = await callSecureGeminiEdgeFunction(promptText, null, generationConfig, "lyria-3-clip-preview");
+        }
+        
+        let audioBase64 = null;
+        let mimeType = "audio/mpeg";
+        
+        if (res && res.candidates && res.candidates[0]?.content?.parts) {
+          for (const part of res.candidates[0].content.parts) {
+            if (part.inlineData) {
+              audioBase64 = part.inlineData.data;
+              if (part.inlineData.mimeType) {
+                mimeType = part.inlineData.mimeType;
+              }
+              break;
+            } else if (part.inline_data) {
+              audioBase64 = part.inline_data.data;
+              if (part.inline_data.mime_type) {
+                mimeType = part.inline_data.mime_type;
+              }
+              break;
+            }
+          }
+        }
+        
+        if (!audioBase64) {
+          throw new Error("No inline audio data found in Lyria response parts.");
+        }
+        
+        // Stop browser speech synthesis if playing
+        if (window.speechSynthesis) {
+          window.speechSynthesis.cancel();
+        }
+        
+        // Convert base64 safely into an elegant local object URL
+        const byteCharacters = atob(audioBase64);
+        const byteNumbers = new Array(byteCharacters.length);
+        for (let i = 0; i < byteCharacters.length; i++) {
+          byteNumbers[i] = byteCharacters.charCodeAt(i);
+        }
+        const byteArray = new Uint8Array(byteNumbers);
+        const blob = new Blob([byteArray], { type: mimeType });
+        currentBardicTaleAudioUrl = URL.createObjectURL(blob);
+        
+        const audio = new Audio(currentBardicTaleAudioUrl);
+        audio.play();
+        
+        logEl.innerHTML += `<br><span style="font-family: monospace; font-size: 0.65rem; color: #2ecc71; display: block; margin-top: 5px;">🎶 Successfully composed and playing Lyria 3 Song!</span>`;
+        saveBtn.style.display = "inline-block";
+      } catch (err) {
+        console.error("Lyria music composition failed:", err);
+        logEl.innerHTML += `<br><span style="font-family: monospace; font-size: 0.65rem; color: #e74c3c; display: block; margin-top: 5px;">❌ Failed to compose Lyria music: ${err.message || err}</span>`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "🎶 COMPOSE SONG (LYRIA)";
+      }
+    }
+
     function downloadBardicAudio() {
       if (!currentBardicTaleAudioUrl) return;
       const link = document.createElement("a");
       link.href = currentBardicTaleAudioUrl;
       link.target = "_blank";
-      link.download = "bardic_adventure_log.mp3";
+      link.download = "BardsTale.mp3";
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
