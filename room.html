@@ -1389,6 +1389,65 @@
       });
     }
 
+    function extractBaseFromMagicName(name, slotId) {
+      const lowerName = (name || "").toLowerCase();
+      const slotLower = (slotId || "").toLowerCase();
+      
+      if (slotLower.includes("helm")) {
+        if (lowerName.includes("cap")) return "Felt Cap";
+        if (lowerName.includes("crown")) return "Solar Crown";
+        if (lowerName.includes("hood")) return "Hunter Hood";
+        return "Felt Cap";
+      }
+      if (slotLower.includes("body") || slotLower.includes("chest") || slotLower.includes("armour")) {
+        if (lowerName.includes("vestments")) return "Pilgrim Vestments";
+        if (lowerName.includes("robe")) return "Stitched Robe";
+        if (lowerName.includes("plate")) return "Iron Plate";
+        return "Pilgrim Vestments";
+      }
+      if (slotLower.includes("gloves")) {
+        if (lowerName.includes("cuffs")) return "Rope Cuffs";
+        if (lowerName.includes("gauntlets")) return "Iron Gauntlets";
+        return "Rope Cuffs";
+      }
+      if (slotLower.includes("boots")) {
+        if (lowerName.includes("sandals")) return "Straw Sandals";
+        if (lowerName.includes("boots")) return "Mail Boots";
+        if (lowerName.includes("greaves")) return "Iron Greaves";
+        return "Straw Sandals";
+      }
+      if (slotLower.includes("ring")) {
+        if (lowerName.includes("iron")) return "Iron Ring";
+        if (lowerName.includes("lazuli")) return "Lazuli Ring";
+        if (lowerName.includes("gold")) return "Gold Ring";
+        return "Iron Ring";
+      }
+      if (slotLower.includes("amulet")) {
+        if (lowerName.includes("amber")) return "Amber Amulet";
+        if (lowerName.includes("jade")) return "Jade Amulet";
+        if (lowerName.includes("lapis")) return "Lapis Amulet";
+        return "Amber Amulet";
+      }
+      if (slotLower.includes("belt")) {
+        if (lowerName.includes("leather")) return "Leather Belt";
+        if (lowerName.includes("heavy")) return "Heavy Belt";
+        return "Rawhide Belt";
+      }
+      if (slotLower.includes("weapon1") || slotLower.includes("weapon 1") || slotLower.includes("main hand")) {
+        if (lowerName.includes("bow")) return "Recurve Bow";
+        if (lowerName.includes("crossbow")) return "Stonework Crossbow";
+        if (lowerName.includes("sword")) return "Iron Sword";
+        return "Recurve Bow";
+      }
+      if (slotLower.includes("weapon2") || slotLower.includes("weapon 2") || slotLower.includes("off hand") || slotLower.includes("quiver")) {
+        if (lowerName.includes("quiver")) return "Feathered Quiver";
+        if (lowerName.includes("shield")) return "Wooden Shield";
+        return "Feathered Quiver";
+      }
+      
+      return "Gear";
+    }
+
     // 7. Clipboard Parsing logics
     function parseCopiedPoEItem(text, slotId) {
       const lines = text.split("\n").map(l => l.trim()).filter(l => l !== "");
@@ -1406,6 +1465,9 @@
         if (rarity.toLowerCase() === "normal") {
           base = lines[rarityIdx + 1] || "Gear";
           name = base;
+        } else if (rarity.toLowerCase() === "magic") {
+          name = lines[rarityIdx + 1] || "Identified Magic Item";
+          base = extractBaseFromMagicName(name, slotId);
         } else {
           name = lines[rarityIdx + 1] || "Identified Item";
           base = lines[rarityIdx + 2] || "Gear";
