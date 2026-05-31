@@ -2269,9 +2269,8 @@
 
         console.log(`Generating native high-DPI portrait via Gemini 3.1 Flash Image for player: ${owner}...`);
         const gResponse = await callSecureGeminiEdgeFunction(null, null, null, null, contents);
-
-        const parts = gResponse?.candidates?.[0]?.content?.parts || [];
-        const imagePart = parts.find(p => p.inlineData);
+        const responseParts = gResponse?.candidates?.[0]?.content?.parts || [];
+        const imagePart = responseParts.find(p => p.inlineData);
         if (!imagePart || !imagePart.inlineData) {
           throw new Error("Gemini 3.1 Flash Image did not return valid inlineData bytes: " + JSON.stringify(gResponse));
         }
