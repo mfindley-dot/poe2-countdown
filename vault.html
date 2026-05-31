@@ -4345,7 +4345,7 @@
       }
     }
 
-    async function callSecureGeminiEdgeFunction(prompt, systemInstruction, generationConfig) {
+    async function callSecureGeminiEdgeFunction(prompt, systemInstruction, generationConfig, model, contents) {
       const response = await fetch(`${SUPABASE_URL}/functions/v1/generate-gemini`, {
         method: "POST",
         headers: {
@@ -4354,9 +4354,11 @@
           "Content-Type": "application/json"
         },
         body: JSON.stringify({
-          prompt: prompt,
+          prompt: prompt || undefined,
           systemInstruction: systemInstruction || undefined,
-          generationConfig: generationConfig || undefined
+          generationConfig: generationConfig || undefined,
+          model: model || undefined,
+          contents: contents || undefined
         })
       });
       
@@ -4780,8 +4782,7 @@ Context:
       }
       
       const geminiActive = localStorage.getItem("geminiKeyActive");
-      const geminiKey = localStorage.getItem("geminiKey");
-      if (!geminiActive || !geminiKey) {
+      if (!geminiActive) {
         showApiKeyWarningModal();
         return;
       }
@@ -4858,39 +4859,33 @@ Context:
 
         for (const model of imageModels) {
           try {
-            console.log(`Sending multi-modal payload to native ${model} for player: ${lowerOwner}...`);
-            const gResponse = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                contents: [{ parts: partsList }],
-                generationConfig: {
-                  responseModalities: ["IMAGE"]
-                }
-              })
-            });
+            console.log(`Sending secure multi-modal proxy payload to native ${model} for player: ${lowerOwner}...`);
+            const gJson = await callSecureGeminiEdgeFunction(
+              null,
+              null,
+              { responseModalities: ["IMAGE"] },
+              model,
+              [{ parts: partsList }]
+            );
 
-            if (gResponse.ok) {
-              const gJson = await gResponse.json();
-              const parts = gJson?.candidates?.[0]?.content?.parts || [];
-              const imagePart = parts.find(p => p.inlineData);
-              if (imagePart && imagePart.inlineData) {
-                const mime = imagePart.inlineData.mimeType || "image/jpeg";
-                const base64Data = imagePart.inlineData.data;
-                dataUrl = `data:${mime};base64,${base64Data}`;
-                success = true;
-                break;
-              }
+            const parts = gJson?.candidates?.[0]?.content?.parts || [];
+            const imagePart = parts.find(p => p.inlineData);
+            if (imagePart && imagePart.inlineData) {
+              const mime = imagePart.inlineData.mimeType || "image/jpeg";
+              const base64Data = imagePart.inlineData.data;
+              dataUrl = `data:${mime};base64,${base64Data}`;
+              success = true;
+              break;
             } else {
-              console.warn(`Model ${model} returned non-ok status: ${gResponse.status}`);
+              console.warn(`Model ${model} returned non-ok or missing image candidates from Edge Function.`);
             }
           } catch(e) {
-            console.warn(`Model ${model} failed with exception:`, e);
+            console.warn(`Model ${model} proxy call failed with exception:`, e);
           }
         }
 
         if (!success) {
-          throw new Error("All native Gemini image models failed to generate the portrait.");
+          throw new Error("All native Gemini image models failed to generate the portrait through Edge Function.");
         }
 
         imgEl.src = dataUrl;
@@ -4972,9 +4967,9 @@ Context:
       
       logEl.innerHTML = `⏳ <i>The bard closes his eyes, strumming a low chord... summoning tales of "${promptText}" in "${act}"...</i>`;
       saveBtn.style.display = "none";
-      
-      const key = localStorage.getItem("geminiKey");
-      if (!key) {
+
+      const geminiActive = localStorage.getItem("geminiKeyActive");
+      if (!geminiActive) {
         showApiKeyWarningModal();
         return;
       }
@@ -4988,32 +4983,20 @@ Context:
         } catch(e){}
       }
       
-      if (key) {
-        try {
-          const prompt = `Write a short, highly amusing, mock-heroic narrative exploit (approx 2-3 sentences, max 80 words) about Path of Exile 2 player "${capitalizedOwner}", a level 60 ${pClass}.
+      try {
+        const prompt = `Write a short, highly amusing, mock-heroic narrative exploit (approx 2-3 sentences, max 80 words) about Path of Exile 2 player "${capitalizedOwner}", a level 60 ${pClass}.
 Setting: Campaign location is "${act}".
 Adventure event: "${promptText}".
 Style: Theatrical, high-fantasy Victorian bard reading, using medieval flourishes and gentle teasing.
 Respond with ONLY the narrative story text. No introductory remarks, no quotes.`;
 
-          const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${key}`;
-          const res = await fetch(apiUrl, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: prompt }] }],
-              generationConfig: { maxOutputTokens: 120 }
-            })
-          });
-          
-          if (res.ok) {
-            const resJson = await res.json();
-            narrativeText = resJson.candidates[0].content.parts[0].text.trim();
-            narrativeText = narrativeText.replace(/^["']|["']$/g, "");
-          }
-        } catch(err) {
-          console.warn("Failed to generate tale via Gemini:", err);
+        const resJson = await callSecureGeminiEdgeFunction(prompt, null, { maxOutputTokens: 120 }, "gemini-2.5-flash");
+        if (resJson && resJson.candidates && resJson.candidates[0]?.content?.parts?.[0]?.text) {
+          narrativeText = resJson.candidates[0].content.parts[0].text.trim();
+          narrativeText = narrativeText.replace(/^["']|["']$/g, "");
         }
+      } catch(err) {
+        console.warn("Failed to generate tale via secure Gemini proxy:", err);
       }
       
       if (!narrativeText) {

@@ -1805,8 +1805,9 @@
       ];
       
       banner.textContent = `🔮 "${backupTitles[Math.floor(Math.random() * backupTitles.length)]}"`;
+    }
       
-    async function callSecureGeminiEdgeFunction(prompt, systemInstruction, generationConfig) {
+    async function callSecureGeminiEdgeFunction(prompt, systemInstruction, generationConfig, model, contents) {
       const response = await fetch(`${SUPABASE_URL}/functions/v1/generate-gemini`, {
         method: "POST",
         headers: {
@@ -1815,9 +1816,11 @@
           "Content-Type": "application/json"
         },
         body: JSON.stringify({
-          prompt: prompt,
+          prompt: prompt || undefined,
           systemInstruction: systemInstruction || undefined,
-          generationConfig: generationConfig || undefined
+          generationConfig: generationConfig || undefined,
+          model: model || undefined,
+          contents: contents || undefined
         })
       });
       
@@ -1893,8 +1896,7 @@
       }
       
       const geminiActive = localStorage.getItem("geminiKeyActive");
-      const geminiKey = localStorage.getItem("geminiKey");
-      if (!geminiActive || !geminiKey) {
+      if (!geminiActive) {
         showApiKeyWarningModal();
         return;
       }
@@ -1979,39 +1981,33 @@
 
         for (const model of imageModels) {
           try {
-            console.log(`Sending multi-modal payload to native ${model} for player: ${owner}...`);
-            const gResponse = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                contents: [{ parts: partsList }],
-                generationConfig: {
-                  responseModalities: ["IMAGE"]
-                }
-              })
-            });
+            console.log(`Sending secure multi-modal proxy payload to native ${model} for player: ${owner}...`);
+            const gJson = await callSecureGeminiEdgeFunction(
+              null,
+              null,
+              { responseModalities: ["IMAGE"] },
+              model,
+              [{ parts: partsList }]
+            );
 
-            if (gResponse.ok) {
-              const gJson = await gResponse.json();
-              const parts = gJson?.candidates?.[0]?.content?.parts || [];
-              const imagePart = parts.find(p => p.inlineData);
-              if (imagePart && imagePart.inlineData) {
-                const mime = imagePart.inlineData.mimeType || "image/jpeg";
-                const base64Data = imagePart.inlineData.data;
-                dataUrl = `data:${mime};base64,${base64Data}`;
-                success = true;
-                break;
-              }
+            const parts = gJson?.candidates?.[0]?.content?.parts || [];
+            const imagePart = parts.find(p => p.inlineData);
+            if (imagePart && imagePart.inlineData) {
+              const mime = imagePart.inlineData.mimeType || "image/jpeg";
+              const base64Data = imagePart.inlineData.data;
+              dataUrl = `data:${mime};base64,${base64Data}`;
+              success = true;
+              break;
             } else {
-              console.warn(`Model ${model} returned non-ok status: ${gResponse.status}`);
+              console.warn(`Model ${model} returned non-ok or missing image candidates from Edge Function.`);
             }
           } catch(e) {
-            console.warn(`Model ${model} failed with exception:`, e);
+            console.warn(`Model ${model} proxy call failed with exception:`, e);
           }
         }
 
         if (!success) {
-          throw new Error("All native Gemini image models failed to generate the portrait.");
+          throw new Error("All native Gemini image models failed to generate the portrait through Edge Function.");
         }
 
         img.src = dataUrl;
@@ -2038,8 +2034,8 @@
         }
         resetBtn();
       } catch(err) {
-        console.error("Direct native gemini image generation failed:", err);
-        alert("🎨 Direct Gemini portrait generation failed. Please verify your API Key with billing attached inside the Admin Console, and check developer tools console for details.");
+        console.error("Direct native gemini image generation proxy failed:", err);
+        alert("🎨 Direct Gemini portrait generation failed. Please verify your Gemini API Key in the Supabase Dashboard, and check developer tools console for details.");
         resetBtn();
       }
       
