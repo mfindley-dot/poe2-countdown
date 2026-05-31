@@ -3836,6 +3836,19 @@
       "weapon2": "Weapon 2"
     };
 
+    const POB_SLOT_ALIASES = {
+      "helm": ["Helmet"],
+      "body": ["Body Armour"],
+      "gloves": ["Gloves"],
+      "boots": ["Boots"],
+      "amulet": ["Amulet"],
+      "ring1": ["Ring 1"],
+      "ring2": ["Ring 2"],
+      "belt": ["Belt"],
+      "weapon1": ["Weapon 1", "Weapon Set 1 Main Hand", "Weapon 1 Swap", "Weapon Set 2 Main Hand"],
+      "weapon2": ["Weapon 2", "Weapon Set 1 Off Hand", "Weapon Set 1 Offhand", "Weapon 2 Swap", "Weapon Set 2 Off Hand", "Weapon Set 2 Offhand"]
+    };
+
     const SLOT_DISPLAY_LABELS = {
       "helm": "Helmet Slot",
       "body": "Body Armour",
@@ -4036,9 +4049,10 @@
       return temp.toLowerCase();
     }
 
-    function getWikiItemIconUrl(baseName, isUnique) {
-      if (!baseName) return "assets/images/icons/divine-hands_icon.png";
-      let cleanName = baseName.trim().replace(/ /g, "_");
+    function getWikiItemIconUrl(baseName, isUnique, itemName) {
+      const targetName = (isUnique && itemName) ? itemName : baseName;
+      if (!targetName) return "assets/images/icons/divine-hands_icon.png";
+      let cleanName = targetName.trim().replace(/ /g, "_");
       let fileName = isUnique ? `${cleanName}_inventory_icon.png` : `${cleanName}_item_icon.png`;
       let hash = md5(fileName);
       let c1 = hash.charAt(0);
@@ -4046,10 +4060,12 @@
       return `https://www.poewiki.net/images/${c1}/${c2}/${fileName}`;
     }
 
-    function handleIconLoadError(imgElement, baseName, isUnique) {
+    function handleIconLoadError(imgElement, baseName, isUnique, itemName) {
       if (imgElement.dataset.retry !== "true") {
         imgElement.dataset.retry = "true";
-        let cleanName = baseName.trim().replace(/ /g, "_");
+        const targetName = (isUnique && itemName) ? itemName : baseName;
+        let cleanName = targetName.trim().replace(/ /g, "_");
+        // Try the alternative naming suffix (unique vs base suffix)
         let fileName = isUnique ? `${cleanName}_item_icon.png` : `${cleanName}_inventory_icon.png`;
         let hash = md5(fileName);
         let c1 = hash.charAt(0);
@@ -4115,7 +4131,7 @@
         img.className = "poe-inventory-slot-icon";
         if (item) {
           img.src = item.url || getIconUrlFromBase(item.base);
-          img.onerror = () => handleIconLoadError(img, item.base, (item.rarity || "Rare").toLowerCase() === "unique");
+          img.onerror = () => handleIconLoadError(img, item.base, (item.rarity || "Rare").toLowerCase() === "unique", item.name);
         } else {
           img.src = getIconUrlFromBase(label);
           img.style.opacity = "0.15";
@@ -4340,9 +4356,15 @@
         
         const plannedSum = { fire: 0, cold: 0, light: 0, chaos: 0, str: 0, dex: 0, int: 0, life: 0 };
         
-        Object.keys(POB_SLOT_MAP).forEach(slotId => {
-          const pobSlotName = POB_SLOT_MAP[slotId];
-          const itemId = slots[pobSlotName];
+        Object.keys(POB_SLOT_ALIASES).forEach(slotId => {
+          const aliases = POB_SLOT_ALIASES[slotId];
+          let itemId = null;
+          for (const alias of aliases) {
+            if (slots[alias]) {
+              itemId = slots[alias];
+              break;
+            }
+          }
           if (itemId && itemsMap[itemId]) {
             const itemStats = parseStatsFromItemText(itemsMap[itemId]);
             plannedSum.fire += itemStats.fire;
@@ -4408,11 +4430,18 @@
           ascend_name: ascendName
         };
         
-        Object.keys(POB_SLOT_MAP).forEach(slotId => {
-          const pobSlotName = POB_SLOT_MAP[slotId];
-          const itemId = slots[pobSlotName];
+        Object.keys(POB_SLOT_ALIASES).forEach(slotId => {
+          const aliases = POB_SLOT_ALIASES[slotId];
+          let itemId = null;
+          for (const alias of aliases) {
+            if (slots[alias]) {
+              itemId = slots[alias];
+              break;
+            }
+          }
           if (itemId && itemsMap[itemId]) {
-            pobProfile.items[slotId] = parseRawPobItemIntoStandard(itemsMap[itemId], pobSlotName);
+            const displaySlotName = aliases[0]; // e.g. "Weapon 1"
+            pobProfile.items[slotId] = parseRawPobItemIntoStandard(itemsMap[itemId], displaySlotName);
           }
         });
         
@@ -4518,7 +4547,7 @@
         ilvl: 80,
         affixes: affixes,
         price: "PoB Target",
-        url: getWikiItemIconUrl(base, rarity.toLowerCase() === "unique"),
+        url: getWikiItemIconUrl(base, rarity.toLowerCase() === "unique", name),
         localStats: localStats
       };
     }

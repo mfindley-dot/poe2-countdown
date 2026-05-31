@@ -1273,9 +1273,10 @@
       return temp.toLowerCase();
     }
 
-    function getWikiItemIconUrl(baseName, isUnique) {
-      if (!baseName) return "assets/images/icons/divine-hands_icon.png";
-      let cleanName = baseName.trim().replace(/ /g, "_");
+    function getWikiItemIconUrl(baseName, isUnique, itemName) {
+      const targetName = (isUnique && itemName) ? itemName : baseName;
+      if (!targetName) return "assets/images/icons/divine-hands_icon.png";
+      let cleanName = targetName.trim().replace(/ /g, "_");
       let fileName = isUnique ? `${cleanName}_inventory_icon.png` : `${cleanName}_item_icon.png`;
       let hash = md5(fileName);
       let c1 = hash.charAt(0);
@@ -1283,10 +1284,11 @@
       return `https://www.poewiki.net/images/${c1}/${c2}/${fileName}`;
     }
 
-    function handleIconLoadError(imgElement, baseName, isUnique) {
+    function handleIconLoadError(imgElement, baseName, isUnique, itemName) {
       if (imgElement.dataset.retry !== "true") {
         imgElement.dataset.retry = "true";
-        let cleanName = baseName.trim().replace(/ /g, "_");
+        const targetName = (isUnique && itemName) ? itemName : baseName;
+        let cleanName = targetName.trim().replace(/ /g, "_");
         // Try the alternative naming suffix (unique vs base suffix)
         let fileName = isUnique ? `${cleanName}_item_icon.png` : `${cleanName}_inventory_icon.png`;
         let hash = md5(fileName);
@@ -1353,7 +1355,7 @@
         img.className = "poe-inventory-slot-icon";
         if (item) {
           img.src = item.url || getIconUrlFromBase(item.base);
-          img.onerror = () => handleIconLoadError(img, item.base, (item.rarity || "Rare").toLowerCase() === "unique");
+          img.onerror = () => handleIconLoadError(img, item.base, (item.rarity || "Rare").toLowerCase() === "unique", item.name);
         } else {
           img.src = getIconUrlFromBase(label);
           img.style.opacity = "0.15";
@@ -1627,7 +1629,15 @@
         const slotNodes = xmlDoc.querySelectorAll("Slot");
         const slotsToImport = {
           "Weapon 1": "weapon1",
+          "Weapon Set 1 Main Hand": "weapon1",
+          "Weapon Set 2 Main Hand": "weapon1",
+          "Weapon 1 Swap": "weapon1",
           "Weapon 2": "weapon2",
+          "Weapon Set 1 Off Hand": "weapon2",
+          "Weapon Set 1 Offhand": "weapon2",
+          "Weapon Set 2 Off Hand": "weapon2",
+          "Weapon Set 2 Offhand": "weapon2",
+          "Weapon 2 Swap": "weapon2",
           "Helmet": "helm",
           "Body Armour": "body",
           "Gloves": "gloves",
