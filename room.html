@@ -1383,10 +1383,10 @@
         
         localStorage.setItem(`pob_profile_${owner.toLowerCase()}`, JSON.stringify(calculatedBase));
         
-        // Extract equipped items from POB slots for weapon1, helm, body, gloves
+        // Extract equipped items from POB slots
         const itemsById = {};
         plannedItems.forEach(node => {
-          const id = node.getAttribute("id");
+          const id = node.getAttribute("id") || node.getAttribute("ID");
           if (id) {
             itemsById[id] = node.textContent || "";
           }
@@ -1395,16 +1395,25 @@
         const slotNodes = xmlDoc.querySelectorAll("Slot");
         const slotsToImport = {
           "Weapon 1": "weapon1",
+          "Weapon 2": "weapon2",
           "Helmet": "helm",
           "Body Armour": "body",
-          "Gloves": "gloves"
+          "Gloves": "gloves",
+          "Boots": "boots",
+          "Amulet": "amulet",
+          "Ring 1": "ring1",
+          "Ring 2": "ring2",
+          "Belt": "belt"
         };
         
         let importedGearCount = 0;
         
         slotNodes.forEach(slotNode => {
           const name = slotNode.getAttribute("name");
-          const itemId = slotNode.getAttribute("itemId");
+          const itemId = slotNode.getAttribute("itemId") || 
+                         slotNode.getAttribute("itemid") || 
+                         slotNode.getAttribute("activeItemId") || 
+                         slotNode.getAttribute("activeitemid");
           const slotId = slotsToImport[name];
           if (slotId && itemId && itemsById[itemId]) {
             const rawText = itemsById[itemId];

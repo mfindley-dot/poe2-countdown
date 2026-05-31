@@ -4065,12 +4065,19 @@
         
         const slots = {};
         xmlDoc.querySelectorAll("Items > Slot").forEach(node => {
-          slots[node.getAttribute("name")] = node.getAttribute("itemId");
+          const slotItemId = node.getAttribute("itemId") || 
+                             node.getAttribute("itemid") || 
+                             node.getAttribute("activeItemId") || 
+                             node.getAttribute("activeitemid");
+          slots[node.getAttribute("name")] = slotItemId;
         });
         
         const itemsMap = {};
         xmlDoc.querySelectorAll("Items > Item").forEach(node => {
-          itemsMap[node.getAttribute("id")] = node.textContent || "";
+          const id = node.getAttribute("id") || node.getAttribute("ID");
+          if (id) {
+            itemsMap[id] = node.textContent || "";
+          }
         });
         
         const plannedSum = { fire: 0, cold: 0, light: 0, chaos: 0, str: 0, dex: 0, int: 0, life: 0 };
