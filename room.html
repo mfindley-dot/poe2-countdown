@@ -2596,17 +2596,118 @@
       const owner = new URLSearchParams(window.location.search).get("user") || localStorage.getItem("loggedInUser") || "Creg";
       const capitalized = owner.charAt(0).toUpperCase() + owner.slice(1).toLowerCase();
       
+      // Symmetrically update character name header if present in POB
+      const savedPob = localStorage.getItem(`pob_profile_${owner.toLowerCase()}`);
+      let pClass = "witch"; // Default if not found
+      let pAscend = "";
+      if (savedPob) {
+        try {
+          const parsed = JSON.parse(savedPob);
+          const headerEl = document.getElementById("guildmateCharacterNameHeader");
+          if (headerEl && parsed.character_name) {
+            if (parsed.character_name.toLowerCase() === owner.toLowerCase()) {
+              headerEl.textContent = parsed.character_name;
+            } else {
+              headerEl.textContent = `${parsed.character_name} (${capitalized})`;
+            }
+          }
+          if (parsed.class_name) pClass = parsed.class_name.toLowerCase();
+          if (parsed.ascend_name) pAscend = parsed.ascend_name;
+        } catch (e) {}
+      }
+
+      // Symmetrically fetch class-aware static titles
+      let classGoofyTitles = [];
+      if (pClass.includes("ranger")) {
+        classGoofyTitles = [
+          "Ranger Who Thinks Evasion Is a Defense Strategy",
+          "Wind Dancer Who Got Splatted by a Heavy Slam",
+          "Swift Arrow Who Missed the Level 1 Mud Flats Frog",
+          "Deadeye Who Desperately Needs Reading Glasses",
+          "Sniper of Pure Unoccupied Air",
+          "Hoarder of Bowstrings and Tears",
+          "Pathfinder Who Drank the Wrong Flask"
+        ];
+      } else if (pClass.includes("witch") || pClass.includes("necromancer")) {
+        classGoofyTitles = [
+          "The Only Witch Who Forgets to Summon Minions",
+          "Caster Who Runs Out of Mana Mid-Boss Fight",
+          "Chaos Inoculation Theorist Who Died to a Rag",
+          "Necromancer Who Tripped Over Their Own Zombie",
+          "Queen of the Floor Tanking Dead"
+        ];
+      } else if (pClass.includes("monk") || pClass.includes("shadow")) {
+        classGoofyTitles = [
+          "Flicker-Strike Fanatic Who Desynced Into a Wall",
+          "The Monk Who Tripped on Their Own Quarterstaff",
+          "Assassin Who Stepped on a Spiky Trap",
+          "Shadow Who Forgot How to Throw Daggers",
+          "Acclimatized to Floor-Tanking"
+        ];
+      } else if (pClass.includes("warrior") || pClass.includes("marauder") || pClass.includes("juggernaut")) {
+        classGoofyTitles = [
+          "The Warrior Who Died to a Physical Reflected Map",
+          "Heavy Slammer of Empty Dirt",
+          "Juggernaut Who Got Outrun by a Snail",
+          "Berserker Who Screamed at a Wall",
+          "Exile with 10,000 Armor and 0 Elemental Resistances"
+        ];
+      } else if (pClass.includes("sorcerer") || pClass.includes("templar") || pClass.includes("hierophant")) {
+        classGoofyTitles = [
+          "Hierophant Who Thinks Totems Do All the Work",
+          "Templar with No Pants and Infinite Shield",
+          "Mana Guard Who Forgot to Reserve Life",
+          "Inquisitor Who Declared Holy War on a Barrel"
+        ];
+      } else if (pClass.includes("mercenary")) {
+        classGoofyTitles = [
+          "Mercenary Who Forgot to Load Their Crossbow",
+          "Grenadier Who Blew Themselves Up Symmetrically",
+          "Exile Who Plays PoE Like a Third-Person Shooter"
+        ];
+      }
+
       const backupTitles = [
         "Hoarder of Portal Scrolls and Despair",
         "Slayer of Level 1 Mud Flats Frogs",
         "World Champion in Accidental Desyncs",
-        "The Only Witch Who Forgets to Summon Minions",
         "Alt+Tab King of Trade Copy-Pasting",
         "Certified Mirror Drop Copeland theorist",
-        "Exile Who Thinks Evasion Is a Defense Strategy"
+        ...classGoofyTitles
       ];
       
-      banner.textContent = `🔮 "${backupTitles[Math.floor(Math.random() * backupTitles.length)]}"`;
+      const selectedList = classGoofyTitles.length > 0 ? classGoofyTitles : backupTitles;
+      const staticChosen = selectedList[Math.floor(Math.random() * selectedList.length)];
+
+      const geminiActive = localStorage.getItem("geminiKeyActive");
+      if (!geminiActive) {
+        banner.textContent = `🔮 "${staticChosen}"`;
+        return;
+      }
+
+      try {
+        let pobStats = `Class: ${pClass}, Level: 60`;
+        if (savedPob) {
+          try {
+            const parsed = JSON.parse(savedPob);
+            pobStats = `Class: ${parsed.class_name || "Ranger"}, Ascendancy: ${parsed.ascend_name || "None"}, Level: ${parsed.level || 60}`;
+          } catch(e){}
+        }
+
+        const prompt = `Generate a single, extremely brief, silly, and friendly gothic title (max 5 words) for Path of Exile 2 player "${capitalized}".
+Context:
+- Build: ${pobStats}
+- Format: "[Silly Title Description]" (e.g. "Sniper of Pure Empty Air", "Queen of Floor-Tanking Dead").
+- Respond with ONLY the title itself, no quotes, no extra words.`;
+
+        const resJson = await callSecureGeminiEdgeFunction(prompt, undefined, { maxOutputTokens: 20 }, "gemini-2.5-flash");
+        let titleText = resJson.candidates[0].content.parts[0].text.trim();
+        titleText = titleText.replace(/^["']|["']$/g, "");
+        banner.textContent = `🔮 "${titleText}"`;
+      } catch(err) {
+        console.warn("AI Silly Title generation failed:", err);
+        banner.textContent = `🔮 "${staticChosen}"`;
+      }
     }
       
     async function callSecureGeminiEdgeFunction(prompt, systemInstruction, generationConfig, model, contents, imageUrls) {

@@ -5513,6 +5513,23 @@ INSTRUCTION: Evaluate the player's equipped items against their pasted Path of B
       }
       
       const capitalizedOwner = activeOwner.charAt(0).toUpperCase() + activeOwner.slice(1).toLowerCase();
+      
+      // Symmetrically update character name header if present in POB
+      const pobProfileStr = localStorage.getItem(`pob_profile_${activeOwner.toLowerCase()}`);
+      if (pobProfileStr) {
+        try {
+          const parsed = JSON.parse(pobProfileStr);
+          const headerEl = document.getElementById("guildmateCharacterNameHeader");
+          if (headerEl && parsed.character_name) {
+            if (parsed.character_name.toLowerCase() === activeOwner.toLowerCase()) {
+              headerEl.textContent = parsed.character_name;
+            } else {
+              headerEl.textContent = `${parsed.character_name} (${capitalizedOwner})`;
+            }
+          }
+        } catch(e){}
+      }
+
       const geminiActive = localStorage.getItem("geminiKeyActive");
       
       if (!geminiActive) {
