@@ -2095,7 +2095,7 @@
       banner.textContent = `🔮 "${backupTitles[Math.floor(Math.random() * backupTitles.length)]}"`;
     }
       
-    async function callSecureGeminiEdgeFunction(prompt, systemInstruction, generationConfig, model, contents) {
+    async function callSecureGeminiEdgeFunction(prompt, systemInstruction, generationConfig, model, contents, imageUrls) {
       const response = await fetch(`${SUPABASE_URL}/functions/v1/generate-gemini`, {
         method: "POST",
         headers: {
@@ -2108,7 +2108,8 @@
           systemInstruction: systemInstruction || undefined,
           generationConfig: generationConfig || undefined,
           model: model || undefined,
-          contents: contents || undefined
+          contents: contents || undefined,
+          imageUrls: imageUrls || undefined
         })
       });
       
@@ -2201,10 +2202,18 @@
       // Build dynamic equipped gear details from window.charGearData
       const charData = (window.charGearData && window.charGearData[owner.toLowerCase()]) || {};
       const gearParts = [];
-      if (charData.helm) gearParts.push(`wearing helmet: ${charData.helm.base || charData.helm.name}`);
-      if (charData.body) gearParts.push(`wearing body armor: ${charData.body.base || charData.body.name}`);
-      if (charData.weapon1) gearParts.push(`wielding weapon: ${charData.weapon1.base || charData.weapon1.name}`);
-      if (charData.gloves) gearParts.push(`wearing gloves: ${charData.gloves.base || charData.gloves.name}`);
+      const imageUrls = [];
+      
+      Object.keys(SLOT_POSITIONS).forEach(slotId => {
+        const item = charData[slotId];
+        if (item) {
+          const label = SLOT_DISPLAY_LABELS[slotId] || slotId;
+          gearParts.push(`${label}: ${item.base || item.name}`);
+          if (item.url) {
+            imageUrls.push(item.url);
+          }
+        }
+      });
       const gearStr = gearParts.join(", ") || "";
 
       // Extract class and ascendancy from PoB profile
@@ -2246,7 +2255,8 @@
 - Composition: Waist-up mid-shot portrait showing the head down to waist.
 - Likeness details: "${likenessPrompt}".
 - Class Context: ${pobClassStr ? pobClassStr : 'Subject Class: Adventurer from PoE2'}.
-- Equipped gear: "${gearStr || 'traditional exile robes'}".${pauperInstruction}`;
+- Equipped gear: "${gearStr || 'traditional exile robes'}".
+- Gear Visual styling: Additional image inputs provide the exact visual graphics of the equipped gear (such as helmet, body armor, weapons, gloves, boots, etc.). You MUST incorporate the visual design, aesthetics, and styles of these equipped gear images directly into the character's outfit and equipment!${pauperInstruction}`;
 
         let contents = [];
         let parts = [];
@@ -2271,7 +2281,7 @@
         });
 
         console.log(`Generating native high-DPI portrait via Gemini 3.1 Flash Image for player: ${owner}...`);
-        const gResponse = await callSecureGeminiEdgeFunction(null, null, null, null, contents);
+        const gResponse = await callSecureGeminiEdgeFunction(null, null, null, null, contents, imageUrls);
         const responseParts = gResponse?.candidates?.[0]?.content?.parts || [];
         const imagePart = responseParts.find(p => p.inlineData);
         if (!imagePart || !imagePart.inlineData) {
