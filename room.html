@@ -1295,11 +1295,36 @@
         imgElement.src = `https://www.poewiki.net/images/${c1}/${c2}/${fileName}`;
         return;
       }
-      imgElement.src = "assets/images/icons/divine-hands_icon.png";
+      imgElement.src = getIconUrlFromBase(baseName);
     }
 
     function getIconUrlFromBase(baseName) {
-      return "assets/images/icons/divine-hands_icon.png";
+      const lower = (baseName || "").toLowerCase();
+      const strokeColor = "%23c5a880"; // Premium golden/bronze color
+      
+      let svgContent = "";
+      if (lower.includes("helmet") || lower.includes("helm")) {
+        svgContent = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" stroke="${strokeColor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 28c0-11 8-20 20-20s20 9 20 20v8H12v-8z"/><path d="M20 36v12h24V36"/><path d="M32 8v16"/><path d="M24 24h16"/></svg>`;
+      } else if (lower.includes("armour") || lower.includes("body") || lower.includes("chest")) {
+        svgContent = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" stroke="${strokeColor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 8h32l4 12-8 6v22H20V26l-8-6 4-12z"/><path d="M32 8v10"/><path d="M24 48h16"/></svg>`;
+      } else if (lower.includes("gloves")) {
+        svgContent = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" stroke="${strokeColor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 48V20c0-3 2-5 5-5s5 2 5 5v-4c0-3 2-5 5-5s5 2 5 5v-2c0-3 2-5 5-5s5 2 5 5v16l2-8c1-3 4-4 6-2s2 4 0 6l-9 14v12H16z"/></svg>`;
+      } else if (lower.includes("boots")) {
+        svgContent = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" stroke="${strokeColor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 12v32c0 4 3 8 8 8h24l-4-16V12H16z"/><path d="M16 28h28"/></svg>`;
+      } else if (lower.includes("amulet")) {
+        svgContent = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" stroke="${strokeColor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 12c8 4 24 4 32 0M20 14l12 18 12-18"/><circle cx="32" cy="38" r="8"/></svg>`;
+      } else if (lower.includes("ring")) {
+        svgContent = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" stroke="${strokeColor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="32" cy="36" r="16"/><rect x="26" y="12" width="12" height="8" rx="2"/></svg>`;
+      } else if (lower.includes("belt")) {
+        svgContent = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" stroke="${strokeColor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 24h48v16H8z"/><rect x="24" y="20" width="16" height="24" rx="2"/></svg>`;
+      } else if (lower.includes("weapon 1") || lower.includes("main hand") || lower.includes("weapon1")) {
+        svgContent = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" stroke="${strokeColor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M48 16L24 40m-4 4l-4 4m2-14l6 6M12 52l4-4m-4 4a2 2 0 102 2m-2-2a2 2 0 11-2-2"/></svg>`;
+      } else if (lower.includes("weapon 2") || lower.includes("off hand") || lower.includes("weapon2") || lower.includes("shield")) {
+        svgContent = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" stroke="${strokeColor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 12v12c0 16 20 28 20 28s20-12 20-28V12H12z"/></svg>`;
+      } else {
+        svgContent = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" stroke="${strokeColor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 16h48v32H8z"/><path d="M8 28h48M28 28v8h8v-8"/></svg>`;
+      }
+      return `data:image/svg+xml;utf8,${svgContent}`;
     }
 
     function populateEquippedSlotsGrid(owner, isWritable) {
@@ -1354,7 +1379,7 @@
         if (item) {
           slotEl.onclick = (e) => {
             e.stopPropagation();
-            showPoeTooltip(item);
+            showPoeTooltip(item, e);
           };
         }
         
@@ -1504,16 +1529,19 @@
       btn.textContent = isVisible ? "❓ HOW TO USE" : "❌ CLOSE GUIDE";
     }
 
-    // 8. Pako POB decompress logics
-    async function loadPako() {
-      if (window.pako) return;
-      return new Promise((resolve, reject) => {
-        const script = document.createElement("script");
-        script.src = "https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js";
-        script.onload = () => resolve();
-        script.onerror = () => reject(new Error("Failed to load Pako library."));
-        document.head.appendChild(script);
-      });
+    // 8. Zero-dependency native PoB decompress logics
+    async function decompressPoBString(base64Str) {
+      const cleanBase64 = base64Str.replace(/-/g, "+").replace(/_/g, "/");
+      const binaryString = atob(cleanBase64);
+      const len = binaryString.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        bytes[i] = binaryString.charCodeAt(i);
+      }
+      
+      const stream = new Response(bytes).body.pipeThrough(new DecompressionStream("deflate"));
+      const arrayBuffer = await new Response(stream).arrayBuffer();
+      return new TextDecoder().decode(arrayBuffer);
     }
 
     async function handlePobImport() {
@@ -1526,22 +1554,11 @@
       if (!code) return;
       
       msg.style.display = "block";
-      msg.textContent = "⌛ Loading decompressor library...";
+      msg.textContent = "⌛ Inflating zlib XML code stream natively...";
       msg.style.color = "#ffd700";
       
       try {
-        await loadPako();
-        
-        msg.textContent = "⌛ Inflating zlib XML code stream...";
-        const cleanBase64 = code.replace(/-/g, "+").replace(/_/g, "/");
-        const binaryString = atob(cleanBase64);
-        const len = binaryString.length;
-        const bytes = new Uint8Array(len);
-        for (let i = 0; i < len; i++) {
-          bytes[i] = binaryString.charCodeAt(i);
-        }
-        
-        const inflated = window.pako.inflate(bytes, { to: 'string' });
+        const inflated = await decompressPoBString(code);
         const xmlDoc = new DOMParser().parseFromString(inflated, "application/xml");
         
         // Extract build resistances, className, and ascendClassName
@@ -1903,14 +1920,41 @@
       }
     }
 
+    function centerModalInViewport(modalId) {
+      const modal = document.getElementById(modalId);
+      if (!modal) return;
+      
+      const width = modal.offsetWidth || parseInt(modal.style.width, 10) || 440;
+      const height = modal.offsetHeight || 300;
+      
+      const viewportWidth = window.innerWidth;
+      const viewportHeight = window.innerHeight;
+      
+      const left = Math.max(20, (viewportWidth - width) / 2);
+      const top = Math.max(20, (viewportHeight - height) / 2);
+      
+      modal.style.left = `${left}px`;
+      modal.style.top = `${top}px`;
+    }
+
     function togglePersonalStashModal(show) {
       const modal = document.getElementById("personalStashModal");
-      if (modal) modal.style.display = show ? "block" : "none";
+      if (modal) {
+        modal.style.display = show ? "block" : "none";
+        if (show) {
+          centerModalInViewport("personalStashModal");
+        }
+      }
     }
 
     function toggleBuildOptimizerModal(show) {
       const modal = document.getElementById("buildOptimizerModal");
-      if (modal) modal.style.display = show ? "block" : "none";
+      if (modal) {
+        modal.style.display = show ? "block" : "none";
+        if (show) {
+          centerModalInViewport("buildOptimizerModal");
+        }
+      }
     }
 
     function switchProfileSubTab(tabName) {
@@ -2086,7 +2130,7 @@
         
         cell.onclick = (e) => {
           e.stopPropagation();
-          showPoeTooltip(item);
+          showPoeTooltip(item, e);
         };
         
         grid.appendChild(cell);
@@ -2531,16 +2575,16 @@ Extra structure & instructions: ${bardInstructions}`;
     }
 
     // 17. Tooltips hover displays
-    function showPoeTooltip(item) {
+    function showPoeTooltip(item, event) {
       const tooltip = document.getElementById("poeStashTooltip");
       if (!tooltip || !item) return;
       
       const rarity = (item.rarity || "Rare").toLowerCase();
       tooltip.className = `poe-item-card-tooltip active-tooltip rarity-${rarity}`;
       
-      // Calculate cursor absolute offsets
-      let x = window.event?.clientX || 100;
-      let y = window.event?.clientY || 100;
+      // Calculate cursor absolute offsets safely supporting standard and legacy browser events
+      let x = event?.clientX || window.event?.clientX || 100;
+      let y = event?.clientY || window.event?.clientY || 100;
       
       tooltip.style.left = `${x + 20}px`;
       tooltip.style.top = `${y - 120}px`;
