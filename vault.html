@@ -1742,6 +1742,8 @@
 
     // 1. Fetch scanned currency and gear data from serverless Supabase database
     async function loadScannedStash() {
+      // Gemini is securely handled server-side inside Supabase Edge Function Secrets
+      localStorage.setItem("geminiKeyActive", "true");
       const status = document.getElementById("syncStatus");
       const logsBox = document.getElementById("botAuditLogs");
       

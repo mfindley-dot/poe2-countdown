@@ -545,6 +545,8 @@
 
     // 3. Load DB items
     async function loadScannedStash() {
+      // Gemini is securely handled server-side inside Supabase Edge Function Secrets
+      localStorage.setItem("geminiKeyActive", "true");
       try {
         const response = await fetch(`${SUPABASE_URL}/rest/v1/poe2_guild_vault?select=*`, {
           headers: {
