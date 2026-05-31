@@ -4049,6 +4049,56 @@
       return temp.toLowerCase();
     }
 
+    function getPoE2DbIconUrl(baseName, isUnique, itemName, slotId) {
+      if (!isUnique) {
+        return getWikiItemIconUrl(baseName, false, itemName);
+      }
+      
+      const cleanName = (itemName || "").trim().replace(/ /g, "");
+      const slotLower = (slotId || "").toLowerCase();
+      
+      if (slotLower.includes("helm")) {
+        return `https://cdn.poe2db.tw/image/Art/2DItems/Armours/Helmets/Uniques/${cleanName}.webp`;
+      }
+      if (slotLower.includes("body") || slotLower.includes("chest") || slotLower.includes("armour")) {
+        return `https://cdn.poe2db.tw/image/Art/2DItems/Armours/BodyArmours/Uniques/${cleanName}.webp`;
+      }
+      if (slotLower.includes("boots")) {
+        return `https://cdn.poe2db.tw/image/Art/2DItems/Armours/Boots/Uniques/${cleanName}.webp`;
+      }
+      if (slotLower.includes("gloves")) {
+        return `https://cdn.poe2db.tw/image/Art/2DItems/Armours/Gloves/Uniques/${cleanName}.webp`;
+      }
+      if (slotLower.includes("belt")) {
+        return `https://cdn.poe2db.tw/image/Art/2DItems/Belts/Uniques/${cleanName}.webp`;
+      }
+      if (slotLower.includes("amulet")) {
+        return `https://cdn.poe2db.tw/image/Art/2DItems/Amulets/Uniques/${cleanName}.webp`;
+      }
+      if (slotLower.includes("ring")) {
+        return `https://cdn.poe2db.tw/image/Art/2DItems/Rings/Uniques/${cleanName}.webp`;
+      }
+      if (slotLower.includes("weapon1") || slotLower.includes("weapon 1") || slotLower.includes("main hand")) {
+        const baseLower = (baseName || "").toLowerCase();
+        if (baseLower.includes("crossbow")) {
+          return `https://cdn.poe2db.tw/image/Art/2DItems/Weapons/TwoHandWeapons/Crossbows/Uniques/${cleanName}.webp`;
+        }
+        if (baseLower.includes("sword")) {
+          return `https://cdn.poe2db.tw/image/Art/2DItems/Weapons/OneHandWeapons/OneHandSwords/Uniques/${cleanName}.webp`;
+        }
+        return `https://cdn.poe2db.tw/image/Art/2DItems/Weapons/TwoHandWeapons/Bows/Uniques/${cleanName}.webp`;
+      }
+      if (slotLower.includes("weapon2") || slotLower.includes("weapon 2") || slotLower.includes("off hand") || slotLower.includes("quiver")) {
+        const baseLower = (baseName || "").toLowerCase();
+        if (baseLower.includes("shield")) {
+          return `https://cdn.poe2db.tw/image/Art/2DItems/Shields/Uniques/${cleanName}.webp`;
+        }
+        return `https://cdn.poe2db.tw/image/Art/2DItems/Quivers/Uniques/${cleanName}.webp`;
+      }
+      
+      return getWikiItemIconUrl(baseName, isUnique, itemName);
+    }
+
     function getWikiItemIconUrl(baseName, isUnique, itemName) {
       const targetName = (isUnique && itemName) ? itemName : baseName;
       if (!targetName) return "assets/images/icons/divine-hands_icon.png";
@@ -4063,14 +4113,7 @@
     function handleIconLoadError(imgElement, baseName, isUnique, itemName) {
       if (imgElement.dataset.retry !== "true") {
         imgElement.dataset.retry = "true";
-        const targetName = (isUnique && itemName) ? itemName : baseName;
-        let cleanName = targetName.trim().replace(/ /g, "_");
-        // Try the alternative naming suffix (unique vs base suffix)
-        let fileName = isUnique ? `${cleanName}_item_icon.png` : `${cleanName}_inventory_icon.png`;
-        let hash = md5(fileName);
-        let c1 = hash.charAt(0);
-        let c2 = hash.substring(0, 2);
-        imgElement.src = `https://www.poewiki.net/images/${c1}/${c2}/${fileName}`;
+        imgElement.src = getWikiItemIconUrl(baseName, isUnique, itemName);
         return;
       }
       imgElement.src = getIconUrlFromBase(baseName);
@@ -4610,7 +4653,7 @@
         ilvl: 80,
         affixes: affixes,
         price: "PoB Target",
-        url: getWikiItemIconUrl(base, rarity.toLowerCase() === "unique", name),
+        url: getPoE2DbIconUrl(base, rarity.toLowerCase() === "unique", name, slotName),
         localStats: localStats
       };
     }
