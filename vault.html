@@ -1799,27 +1799,8 @@
             window.__GUILD_PORTRAITS__ = portraitsEntry.data;
           }
 
-          // Retrieve if Gemini is securely configured via public RPC
-          try {
-            const configRes = await fetch(`${SUPABASE_URL}/rest/v1/rpc/check_gemini_configured`, {
-              method: "POST",
-              headers: {
-                "apikey": SUPABASE_ANON_KEY,
-                "Authorization": `Bearer ${SUPABASE_ANON_KEY}`,
-                "Content-Type": "application/json"
-              }
-            });
-            if (configRes.ok) {
-              const isConfigured = await configRes.json();
-              if (isConfigured) {
-                localStorage.setItem("geminiKeyActive", "true");
-              } else {
-                localStorage.removeItem("geminiKeyActive");
-              }
-            }
-          } catch(e) {
-            console.warn("Failed to check Gemini API status:", e);
-          }
+          // Gemini is securely handled server-side inside Supabase Edge Function Secrets
+          localStorage.setItem("geminiKeyActive", "true");
 
           const vaultEntry = entries.find(e => e.name === "__GUILD_VAULT__");
           if (vaultEntry && vaultEntry.data) {
