@@ -1360,8 +1360,227 @@
       return temp.toLowerCase();
     }
 
+    const POE2_BASE_IMAGE_MAP = {
+      // Helms
+      "felt cap": "Armours/Helmets/Basetypes/HelmetDex01",
+      "hunter hood": "Armours/Helmets/Basetypes/HelmetDex02",
+      "swervetail hood": "Armours/Helmets/Basetypes/HelmetDex03",
+      "leather cap": "Armours/Helmets/Basetypes/HelmetDex04",
+      "soldier helmet": "Armours/Helmets/Basetypes/HelmetDex05",
+      "ranger hood": "Armours/Helmets/Basetypes/HelmetDex06",
+      "rusty helmet": "Armours/Helmets/Basetypes/HelmetStr01",
+      "iron helmet": "Armours/Helmets/Basetypes/HelmetStr02",
+      "steel helmet": "Armours/Helmets/Basetypes/HelmetStr03",
+      "armet": "Armours/Helmets/Basetypes/HelmetStr04",
+      "great helm": "Armours/Helmets/Basetypes/HelmetStr05",
+      "crusader helmet": "Armours/Helmets/Basetypes/HelmetStr06",
+      "titan helmet": "Armours/Helmets/Basetypes/HelmetStr07",
+      "circlet": "Armours/Helmets/Basetypes/HelmetInt01",
+      "solar crown": "Armours/Helmets/Basetypes/HelmetInt02",
+      "wizard crown": "Armours/Helmets/Basetypes/HelmetInt03",
+      "sage crown": "Armours/Helmets/Basetypes/HelmetInt04",
+      "magus crown": "Armours/Helmets/Basetypes/HelmetInt05",
+      "heavy crown": "Armours/Helmets/Basetypes/HelmetStrInt01",
+      "bascinet": "Armours/Helmets/Basetypes/HelmetStrDex01",
+      "soldier helmet": "Armours/Helmets/Basetypes/HelmetDexInt01",
+      
+      // Body Armours
+      "leather jacket": "Armours/BodyArmours/Basetypes/BodyDex01",
+      "padded vest": "Armours/BodyArmours/Basetypes/BodyDex02",
+      "hardened leather": "Armours/BodyArmours/Basetypes/BodyDex03",
+      "hunting vest": "Armours/BodyArmours/Basetypes/BodyDex04",
+      "flight jerkin": "Armours/BodyArmours/Basetypes/BodyDex05",
+      "ranger coat": "Armours/BodyArmours/Basetypes/BodyDex06",
+      "rusty plate": "Armours/BodyArmours/Basetypes/BodyStr01",
+      "iron plate": "Armours/BodyArmours/Basetypes/BodyStr02",
+      "steel plate": "Armours/BodyArmours/Basetypes/BodyStr03",
+      "lorica": "Armours/BodyArmours/Basetypes/BodyStr04",
+      "gladiator plate": "Armours/BodyArmours/Basetypes/BodyStr05",
+      "crusader plate": "Armours/BodyArmours/Basetypes/BodyStr06",
+      "titan plate": "Armours/BodyArmours/Basetypes/BodyStr07",
+      "pilgrim vestments": "Armours/BodyArmours/Basetypes/BodyInt01",
+      "stitched robe": "Armours/BodyArmours/Basetypes/BodyInt02",
+      "scholar robe": "Armours/BodyArmours/Basetypes/BodyInt03",
+      "conjurer vestments": "Armours/BodyArmours/Basetypes/BodyInt04",
+      "magus vestments": "Armours/BodyArmours/Basetypes/BodyInt05",
+      "arcane robe": "Armours/BodyArmours/Basetypes/BodyInt06",
+      "sage robe": "Armours/BodyArmours/Basetypes/BodyInt07",
+      "enfolding dawn": "Armours/BodyArmours/Basetypes/BodyInt08",
+      "scale vest": "Armours/BodyArmours/Basetypes/BodyStrDex01",
+      "chainmail vest": "Armours/BodyArmours/Basetypes/BodyStrInt01",
+      "ringmail coat": "Armours/BodyArmours/Basetypes/BodyStrInt02",
+      
+      // Gloves
+      "rope cuffs": "Armours/Gloves/Basetypes/GlovesInt01",
+      "woolen mitts": "Armours/Gloves/Basetypes/GlovesInt02",
+      "velvet gloves": "Armours/Gloves/Basetypes/GlovesInt03",
+      "satin gloves": "Armours/Gloves/Basetypes/GlovesInt04",
+      "conjurer gloves": "Armours/Gloves/Basetypes/GlovesInt05",
+      "rawhide mitts": "Armours/Gloves/Basetypes/GlovesDex01",
+      "firm bracers": "Armours/Gloves/Basetypes/GlovesDex02",
+      "leather gloves": "Armours/Gloves/Basetypes/GlovesDex03",
+      "shagreen gloves": "Armours/Gloves/Basetypes/GlovesDex04",
+      "stealth gloves": "Armours/Gloves/Basetypes/GlovesDex05",
+      "iron gauntlets": "Armours/Gloves/Basetypes/GlovesStr01",
+      "steel gauntlets": "Armours/Gloves/Basetypes/GlovesStr02",
+      "plated gauntlets": "Armours/Gloves/Basetypes/GlovesStr03",
+      "crusader gauntlets": "Armours/Gloves/Basetypes/GlovesStr04",
+      "titan gauntlets": "Armours/Gloves/Basetypes/GlovesStr05",
+      "ring gauntlets": "Armours/Gloves/Basetypes/GlovesStrInt01",
+      "vanguard gauntlets": "Armours/Gloves/Basetypes/GlovesStrDex01",
+      
+      // Boots
+      "straw sandals": "Armours/Boots/Basetypes/BootsDex01",
+      "wrapped boots": "Armours/Boots/Basetypes/BootsDex02",
+      "leather boots": "Armours/Boots/Basetypes/BootsDex03",
+      "shagreen boots": "Armours/Boots/Basetypes/BootsDex04",
+      "stealth boots": "Armours/Boots/Basetypes/BootsDex05",
+      "rusty greaves": "Armours/Boots/Basetypes/BootsStr01",
+      "iron greaves": "Armours/Boots/Basetypes/BootsStr02",
+      "steel greaves": "Armours/Boots/Basetypes/BootsStr03",
+      "plated greaves": "Armours/Boots/Basetypes/BootsStr04",
+      "crusader greaves": "Armours/Boots/Basetypes/BootsStr05",
+      "titan greaves": "Armours/Boots/Basetypes/BootsStr06",
+      "woolen slippers": "Armours/Boots/Basetypes/BootsInt01",
+      "velvet slippers": "Armours/Boots/Basetypes/BootsInt02",
+      "silk slippers": "Armours/Boots/Basetypes/BootsInt03",
+      "scholar boots": "Armours/Boots/Basetypes/BootsInt04",
+      "conjurer boots": "Armours/Boots/Basetypes/BootsInt05",
+      "roughwrapped boots": "Armours/Boots/Basetypes/BootsDexInt01",
+      "laced boots": "Armours/Boots/Basetypes/BootsDexInt02",
+      "mesh boots": "Armours/Boots/Basetypes/BootsStrInt01",
+      "sollerets": "Armours/Boots/Basetypes/BootsStrInt02",
+      "trapper boots": "Armours/Boots/Basetypes/BootsStrDex01",
+      "flanged boots": "Armours/Boots/Basetypes/BootsStrDex02",
+      
+      // Belts
+      "rawhide belt": "Belts/RawhideBelt",
+      "leather belt": "Belts/LeatherBelt",
+      "heavy belt": "Belts/HeavyBelt",
+      "utility belt": "Belts/UtilityBelt",
+      "cloth belt": "Belts/ClothBelt",
+      "studded belt": "Belts/StuddedBelt",
+      "chain belt": "Belts/ChainBelt",
+      
+      // Rings
+      "iron ring": "Rings/IronRing",
+      "lazuli ring": "Rings/LazuliRing",
+      "gold ring": "Rings/GoldRing",
+      "amethyst ring": "Rings/AmethystRing",
+      "ruby ring": "Rings/RubyRing",
+      "sapphire ring": "Rings/SapphireRing",
+      "topaz ring": "Rings/TopazRing",
+      "prismatic ring": "Rings/PrismaticRing",
+      "coral ring": "Rings/CoralRing",
+      "pearl ring": "Rings/PearlRing",
+      
+      // Amulets
+      "amber amulet": "Amulets/AmberAmulet",
+      "jade amulet": "Amulets/JadeAmulet",
+      "lapis amulet": "Amulets/LapisAmulet",
+      "gold amulet": "Amulets/GoldAmulet",
+      "bloodstone amulet": "Amulets/BloodstoneAmulet",
+      "agate amulet": "Amulets/AgateAmulet",
+      "citrine amulet": "Amulets/CitrineAmulet",
+      "turquoise amulet": "Amulets/TurquoiseAmulet",
+
+      // Weapons - Bows
+      "recurve bow": "Weapons/TwoHandWeapons/Bows/Bow01",
+      "short bow": "Weapons/TwoHandWeapons/Bows/Bow01",
+      "composite bow": "Weapons/TwoHandWeapons/Bows/Bow02",
+      "longbow": "Weapons/TwoHandWeapons/Bows/Bow03",
+      "royal bow": "Weapons/TwoHandWeapons/Bows/Bow04",
+      "dual-metal bow": "Weapons/TwoHandWeapons/Bows/Bow05",
+      "flatbow": "Weapons/TwoHandWeapons/Bows/Bow06",
+      "crude bow": "Weapons/TwoHandWeapons/Bows/Bow01",
+      
+      // Weapons - Crossbows
+      "stonework crossbow": "Weapons/TwoHandWeapons/Crossbows/Crossbow01",
+      "woodland crossbow": "Weapons/TwoHandWeapons/Crossbows/Crossbow02",
+      "light crossbow": "Weapons/TwoHandWeapons/Crossbows/Crossbow03",
+      "recurr crossbow": "Weapons/TwoHandWeapons/Crossbows/Crossbow04",
+      "valkyrie crossbow": "Weapons/TwoHandWeapons/Crossbows/Crossbow05",
+      "power crossbow": "Weapons/TwoHandWeapons/Crossbows/Crossbow06",
+      
+      // Weapons - Swords (One-Hand)
+      "iron sword": "Weapons/OneHandWeapons/OneHandSwords/Sword01",
+      "copper sword": "Weapons/OneHandWeapons/OneHandSwords/Sword02",
+      "bronze sword": "Weapons/OneHandWeapons/OneHandSwords/Sword03",
+      "broadsword": "Weapons/OneHandWeapons/OneHandSwords/Sword04",
+      "baselard": "Weapons/OneHandWeapons/OneHandSwords/Sword05",
+      "gladius": "Weapons/OneHandWeapons/OneHandSwords/Sword06",
+      "falchion": "Weapons/OneHandWeapons/OneHandSwords/Sword07",
+      "longsword": "Weapons/OneHandWeapons/OneHandSwords/Sword08",
+      
+      // Weapons - Swords (Two-Hand)
+      "two-handed sword": "Weapons/TwoHandWeapons/TwoHandSwords/TwoHandSword01",
+      "greatsword": "Weapons/TwoHandWeapons/TwoHandSwords/TwoHandSword02",
+      
+      // Weapons - Staves
+      "gnarled branch": "Weapons/TwoHandWeapons/Staves/Staff01",
+      "primitive staff": "Weapons/TwoHandWeapons/Staves/Staff02",
+      "long staff": "Weapons/TwoHandWeapons/Staves/Staff03",
+      "royal staff": "Weapons/TwoHandWeapons/Staves/Staff04",
+      "quarterstaff": "Weapons/TwoHandWeapons/Staves/Staff05",
+      
+      // Weapons - Wands
+      "driftwood wand": "Weapons/OneHandWeapons/Wands/Wand01",
+      "apprentice wand": "Weapons/OneHandWeapons/Wands/Wand02",
+      "spirit wand": "Weapons/OneHandWeapons/Wands/Wand03",
+      "sage wand": "Weapons/OneHandWeapons/Wands/Wand04",
+      
+      // Weapons - Daggers
+      "crude dagger": "Weapons/OneHandWeapons/Daggers/Dagger01",
+      "stiletto": "Weapons/OneHandWeapons/Daggers/Dagger02",
+      "skinning knife": "Weapons/OneHandWeapons/Daggers/Dagger03",
+      
+      // Weapons - Axes
+      "rusted hatchet": "Weapons/OneHandWeapons/OneHandAxes/Axe01",
+      "boarding axe": "Weapons/OneHandWeapons/OneHandAxes/Axe02",
+      "cleaver": "Weapons/OneHandWeapons/OneHandAxes/Axe03",
+      
+      // Weapons - Maces
+      "driftwood club": "Weapons/OneHandWeapons/OneHandMaces/Mace01",
+      "spiked club": "Weapons/OneHandWeapons/OneHandMaces/Mace02",
+      "morning star": "Weapons/OneHandWeapons/OneHandMaces/Mace03",
+      
+      // Quivers
+      "feathered quiver": "Quivers/Quiver01",
+      "broadhead quiver": "Quivers/Quiver02",
+      "fire arrow quiver": "Quivers/Quiver03",
+      "dread quiver": "Quivers/Quiver04",
+      "sharp quiver": "Quivers/Quiver05",
+      "utility quiver": "Quivers/Quiver06",
+      "pointed quiver": "Quivers/Quiver07",
+      "prismatic quiver": "Quivers/Quiver08",
+      "ranger quiver": "Quivers/Quiver09",
+      "two-point quiver": "Quivers/Quiver10",
+      
+      // Shields
+      "wooden shield": "Shields/ShieldStr01",
+      "rusted shield": "Shields/ShieldStr02",
+      "bronze shield": "Shields/ShieldStr03",
+      "steel shield": "Shields/ShieldStr04",
+      "crusader shield": "Shields/ShieldStr05",
+      "titan shield": "Shields/ShieldStr06",
+      "goatskin buckler": "Shields/ShieldDex01",
+      "shagreen buckler": "Shields/ShieldDex02",
+      "stealth buckler": "Shields/ShieldDex03",
+      "plank kite shield": "Shields/ShieldStrDex01",
+      "laminated kite shield": "Shields/ShieldStrDex02",
+      "tarnished spirit shield": "Shields/ShieldInt01",
+      "brass spirit shield": "Shields/ShieldInt02"
+    };
+
     function getPoE2DbIconUrl(baseName, isUnique, itemName, slotId) {
       if (!isUnique) {
+        let cleanBase = (baseName || "").trim().toLowerCase();
+        if (cleanBase.startsWith("superior ")) {
+          cleanBase = cleanBase.substring(9);
+        }
+        if (POE2_BASE_IMAGE_MAP[cleanBase]) {
+          return `https://cdn.poe2db.tw/image/Art/2DItems/${POE2_BASE_IMAGE_MAP[cleanBase]}.webp`;
+        }
         return getWikiItemIconUrl(baseName, false, itemName);
       }
       
