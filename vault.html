@@ -4717,7 +4717,8 @@
           activeNodes: activeNodes,
           level: level,
           class_name: className,
-          ascend_name: ascendName
+          ascend_name: ascendName,
+          character_name: buildNode ? (buildNode.getAttribute("characterName") || buildNode.getAttribute("charName") || "") : ""
         };
         
         Object.keys(POB_SLOT_ALIASES).forEach(slotId => {
@@ -5791,18 +5792,35 @@ Context:
       let narrativeText = "";
       
       let pClass = "adventurer";
+      let characterName = capitalizedOwner;
       const pobProfileStr = localStorage.getItem(`pob_profile_${activeOwner.toLowerCase()}`);
       if (pobProfileStr) {
         try {
-          pClass = JSON.parse(pobProfileStr).xmlStats.Class || "witch";
+          const parsed = JSON.parse(pobProfileStr);
+          pClass = parsed.xmlStats?.Class || "witch";
+          if (parsed.character_name) {
+            characterName = parsed.character_name;
+          }
         } catch(e){}
       }
       
+      const adminConfigStr = localStorage.getItem("__GUILD_ADMIN_CONFIG__");
+      let bardInstructions = "Style: Theatrical, high-fantasy Victorian bard reading, using medieval flourishes and gentle teasing. Keep it under 80 words.";
+      if (adminConfigStr) {
+        try {
+          const config = JSON.parse(adminConfigStr);
+          const activeConf = config[activeOwner.toLowerCase()];
+          if (activeConf && activeConf.bard_instructions) {
+            bardInstructions = `${activeConf.bard_instructions}. Style: Theatrical, high-fantasy Victorian bard reading, using medieval flourishes and gentle teasing. Keep it under 80 words.`;
+          }
+        } catch(e) {}
+      }
+
       try {
-        const prompt = `Write a short, highly amusing, mock-heroic narrative exploit (approx 2-3 sentences, max 80 words) about Path of Exile 2 player "${capitalizedOwner}", a level 60 ${pClass}.
+        const prompt = `Write a short, highly amusing, mock-heroic narrative exploit (approx 2-3 sentences, max 80 words) about Path of Exile 2 player "${characterName}", a level 60 ${pClass}.
 Setting: Campaign location is "${act}".
 Adventure event: "${promptText}".
-Style: Theatrical, high-fantasy Victorian bard reading, using medieval flourishes and gentle teasing.
+Instructions & Style: ${bardInstructions}
 Respond with ONLY the narrative story text. No introductory remarks, no quotes.`;
 
         const resJson = await callSecureGeminiEdgeFunction(prompt, null, { maxOutputTokens: 120 }, "gemini-2.5-flash");

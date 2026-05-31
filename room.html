@@ -2048,7 +2048,8 @@
           ascend_name: ascendName,
           xmlStats: stats,
           activeNodes: activeNodes,
-          level: parseInt(buildNode.getAttribute("level") || "90", 10)
+          level: parseInt(buildNode.getAttribute("level") || "90", 10),
+          character_name: buildNode ? (buildNode.getAttribute("characterName") || buildNode.getAttribute("charName") || "") : ""
         };
         
         localStorage.setItem(`pob_profile_${owner.toLowerCase()}`, JSON.stringify(calculatedBase));
@@ -2897,6 +2898,10 @@
       log.innerHTML = `<span style="font-family: monospace; font-size: 0.72rem; color: #a2a1a0;">⌛ Singing the song of the constellation dust...</span>`;
       saveBtn.style.display = "none";
       
+      const owner = new URLSearchParams(window.location.search).get("user") || localStorage.getItem("loggedInUser") || "Creg";
+      const matchedProfile = PROFILES_LIST.find(p => p.toLowerCase() === owner.toLowerCase());
+      const capitalizedOwner = matchedProfile || (owner.charAt(0).toUpperCase() + owner.slice(1).toLowerCase());
+
       // Get active goofy character title from banner
       const titleBanner = document.getElementById("guildmateCharacterSillyTitle");
       const goofyTitle = titleBanner ? titleBanner.textContent.replace("🔮", "").replace(/"/g, "").trim() : "the Exile";
@@ -2916,17 +2921,21 @@
       // Get class and ascendancy from PoB
       const savedPob = localStorage.getItem(`pob_profile_${owner.toLowerCase()}`);
       let pobClassStr = "";
+      let characterName = capitalizedOwner;
       if (savedPob) {
         try {
           const parsed = JSON.parse(savedPob);
           if (parsed.class_name) {
             pobClassStr = `class details: ${parsed.class_name} (${parsed.ascend_name || 'None'})`;
           }
+          if (parsed.character_name) {
+            characterName = parsed.character_name;
+          }
         } catch(e) {}
       }
 
       try {
-        const promptText = `Tell the tale of ${capitalized} the ${goofyTitle} on their adventure as follows:
+        const promptText = `Tell the tale of ${characterName} the ${goofyTitle} on their adventure as follows:
 Write a highly dramatic, mock-heroic poem or story set in Path of Exile 2, specifically in the campaign location: ${act} during the quest: "${quest}".
 Player Character class/ascendancy: ${pobClassStr || 'Exile'}.
 Incorporate the following player actions: "${details}".
