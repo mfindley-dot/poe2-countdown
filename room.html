@@ -1943,25 +1943,17 @@
 - Class Context: ${pobClassStr ? pobClassStr : 'Subject Class: Adventurer from PoE2'}.
 - Equipped gear: "${gearStr || 'traditional exile robes'}".${pauperInstruction}`;
 
-        console.log(`Generating native high-DPI portrait via Google Imagen 3 for player: ${owner}...`);
-        const gResponse = await callSecureGeminiEdgeFunction(
-          promptText,
-          null,
-          {
-            numberOfImages: 1,
-            aspectRatio: "3:4",
-            outputMimeType: "image/jpeg"
-          },
-          "imagen-3.0-generate-002"
-        );
+        console.log(`Generating native high-DPI portrait via Gemini 3.1 Flash Image for player: ${owner}...`);
+        const gResponse = await callSecureGeminiEdgeFunction(promptText);
 
-        const generatedImageObj = gResponse?.generatedImages?.[0];
-        if (!generatedImageObj || !generatedImageObj.image?.imageBytes) {
-          throw new Error("Imagen 3 did not return valid generated image bytes: " + JSON.stringify(gResponse));
+        const parts = gResponse?.candidates?.[0]?.content?.parts || [];
+        const imagePart = parts.find(p => p.inlineData);
+        if (!imagePart || !imagePart.inlineData) {
+          throw new Error("Gemini 3.1 Flash Image did not return valid inlineData bytes: " + JSON.stringify(gResponse));
         }
 
-        const mime = generatedImageObj.mimeType || "image/jpeg";
-        const base64Bytes = generatedImageObj.image.imageBytes;
+        const mime = imagePart.inlineData.mimeType || "image/jpeg";
+        const base64Bytes = imagePart.inlineData.data;
         const dataUrl = `data:${mime};base64,${base64Bytes}`;
 
         img.src = dataUrl;
@@ -1988,8 +1980,8 @@
         }
         resetBtn();
       } catch(err) {
-        console.error("Direct native Google Imagen 3 generation failed:", err);
-        alert("🎨 Native Google Imagen 3 generation failed. Please verify your Gemini API Key in the Supabase Dashboard, and check developer tools console for details.");
+        console.error("Direct native Gemini 3.1 Flash Image generation failed:", err);
+        alert("🎨 Native Gemini 3.1 Flash Image generation failed. Please verify your Gemini API Key in the Supabase Dashboard, and check developer tools console for details.");
         resetBtn();
       }
       

@@ -1,90 +1,62 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 
+// 1. Maintain bulletproof CORS clearance headers for GitHub Pages
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, GET, OPTIONS, PUT, DELETE',
 }
 
 serve(async (req) => {
-  // Handle CORS preflight requests
+  // 2. Resolve browser preflight options handshake immediately
   if (req.method === 'OPTIONS') {
     return new Response('ok', { status: 200, headers: corsHeaders })
   }
 
   try {
-    const { prompt, systemInstruction, generationConfig, model, contents } = await req.json()
-
-    // 1. Read the secure environment variable
-    const apiKey = Deno.env.get('GEMINI_API_KEY')
-    if (!apiKey) {
+    // 3. Extract the encrypted key from your secure vault storage
+    const geminiKey = Deno.env.get("GEMINI_API_KEY");
+    if (!geminiKey) {
       return new Response(
-        JSON.stringify({ error: 'GEMINI_API_KEY environment variable is not configured' }),
-        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
+        JSON.stringify({ error: "Missing GEMINI_API_KEY in Supabase Vault." }), 
+        { status: 500, headers: corsHeaders }
+      );
     }
 
-    // 2. Determine target model and construct request body
-    const activeModel = model || 'gemini-2.5-flash'
-    const isImagen = activeModel.startsWith('imagen-')
-    const method = isImagen ? 'generateImages' : 'generateContent'
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${activeModel}:${method}?key=${apiKey}`
+    const { prompt } = await req.json();
+
+    // 4. Stable REST endpoint for Nano Banana 2 utilizing standard content loops
+    const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent?key=${geminiKey}`;
     
-    let requestBody: any = {}
-    if (isImagen) {
-      // Extract prompt text
-      let promptText = prompt
-      if (!promptText && contents && Array.isArray(contents)) {
-        promptText = contents[0]?.parts?.[0]?.text
-      }
-      requestBody = {
-        prompt: promptText || "A character portrait",
-        numberOfImages: generationConfig?.numberOfImages || 1,
-        aspectRatio: generationConfig?.aspectRatio || "3:4",
-        outputMimeType: generationConfig?.outputMimeType || "image/jpeg"
-      }
-    } else {
-      if (contents) {
-        requestBody.contents = contents
-      } else {
-        requestBody.contents = [{ parts: [{ text: prompt }] }]
-      }
+    const response = await fetch(apiUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }]
+      })
+    });
 
-      if (systemInstruction) {
-        requestBody.systemInstruction = { parts: [{ text: systemInstruction }] }
-      }
+    const data = await response.json();
 
-      if (generationConfig) {
-        requestBody.generationConfig = generationConfig
-      }
-    }
-
-    // 3. Call Google's Gemini API
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(requestBody),
-    })
-
-    if (!response.ok) {
-      const errText = await response.text()
+    // 5. If Google throws an API internal block, expose the exact text message clearly
+    if (!response.ok || data.error) {
+      const errMsg = data.error?.message || "Unknown Google API routing mismatch";
       return new Response(
-        JSON.stringify({ error: `Gemini API returned error: ${errText}` }),
-        { status: response.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
+        JSON.stringify({ error: `Gemini API returned error: ${errMsg}` }), 
+        { status: response.status || 400, headers: corsHeaders }
+      );
     }
+    
+    // 6. Return the clean native inline image parts directly to room.html
+    return new Response(JSON.stringify(data), {
+      status: 200,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
 
-    const data = await response.json()
-    return new Response(
-      JSON.stringify(data),
-      { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    )
   } catch (error) {
     return new Response(
-      JSON.stringify({ error: error.message }),
-      { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    )
+      JSON.stringify({ error: error.message }), 
+      { status: 500, headers: corsHeaders }
+    );
   }
 })
