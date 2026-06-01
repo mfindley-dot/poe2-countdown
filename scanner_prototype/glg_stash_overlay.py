@@ -987,9 +987,6 @@ class GLGOverlayApp:
         user32.keybd_event(VK_C, 0, KEYEVENTF_KEYUP, 0)
         user32.keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, 0)
         time.sleep(0.12)
-        
-        # Re-engage Alt key to maintain visual consistency of user states
-        user32.keybd_event(VK_MENU, 0, 0, 0)
 
     def appraise_clipboard(self):
         print("[HOTKEY] Appraisal triggered! Grabbing item statistics...")
