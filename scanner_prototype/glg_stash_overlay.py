@@ -89,6 +89,13 @@ HOTKEY_KEY_SYNC = 0x55      # Alt+U (Virtual key code for 'U')
 # Native Win32 thread-safe clipboard reader
 def clear_clipboard():
     user32 = ctypes.windll.user32
+    user32.OpenClipboard.argtypes = [ctypes.wintypes.HWND]
+    user32.OpenClipboard.restype = ctypes.wintypes.BOOL
+    user32.EmptyClipboard.argtypes = []
+    user32.EmptyClipboard.restype = ctypes.wintypes.BOOL
+    user32.CloseClipboard.argtypes = []
+    user32.CloseClipboard.restype = ctypes.wintypes.BOOL
+    
     if not user32.OpenClipboard(None):
         return False
     try:
@@ -101,6 +108,19 @@ def get_clipboard_text():
     user32 = ctypes.windll.user32
     kernel32 = ctypes.windll.kernel32
     
+    # Declare argtypes/restypes for user32 and kernel32 functions explicitly to prevent 64-bit truncation crashes
+    user32.OpenClipboard.argtypes = [ctypes.wintypes.HWND]
+    user32.OpenClipboard.restype = ctypes.wintypes.BOOL
+    user32.GetClipboardData.argtypes = [ctypes.wintypes.UINT]
+    user32.GetClipboardData.restype = ctypes.wintypes.HANDLE
+    user32.CloseClipboard.argtypes = []
+    user32.CloseClipboard.restype = ctypes.wintypes.BOOL
+    
+    kernel32.GlobalLock.argtypes = [ctypes.wintypes.HANDLE]
+    kernel32.GlobalLock.restype = ctypes.c_void_p
+    kernel32.GlobalUnlock.argtypes = [ctypes.wintypes.HANDLE]
+    kernel32.GlobalUnlock.restype = ctypes.wintypes.BOOL
+    
     if not user32.OpenClipboard(None):
         return ""
     try:
@@ -108,10 +128,6 @@ def get_clipboard_text():
         h_clip_mem = user32.GetClipboardData(CF_UNICODETEXT)
         if not h_clip_mem:
             return ""
-        
-        kernel32.GlobalLock.argtypes = [ctypes.wintypes.HANDLE]
-        kernel32.GlobalLock.restype = ctypes.c_void_p
-        kernel32.GlobalUnlock.argtypes = [ctypes.wintypes.HANDLE]
         
         p_box = kernel32.GlobalLock(h_clip_mem)
         if not p_box:
