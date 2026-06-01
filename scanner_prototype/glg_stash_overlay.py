@@ -966,6 +966,7 @@ class GLGOverlayApp:
         self.trade_client = TradeApiClient(league="Aldur")
         self.hotkey_thread_id = None
         self.hotkey_vk = 0x71  # Default Ctrl+F2
+        self.is_appraising = False  # Thread safety lock
         self.ui = GLGOverlayUI(self)
 
     def update_hotkey_registration(self, new_vk):
@@ -1021,6 +1022,11 @@ class GLGOverlayApp:
         time.sleep(0.05)
 
     def appraise_clipboard(self):
+        if self.is_appraising:
+            print("[HOTKEY] Already appraising, ignoring duplicate trigger.")
+            return
+        self.is_appraising = True
+        
         try:
             print("[HOTKEY] Appraisal triggered! Grabbing item statistics...")
             
@@ -1030,18 +1036,6 @@ class GLGOverlayApp:
                 "text": "APPRAISING...",
                 "color": "#f59e0b"
             })
-            
-            # Wait until the user physically releases the hotkey (e.g., F2) to prevent key-combo conflicts in game client
-            try:
-                user32 = ctypes.windll.user32
-                start_wait = time.time()
-                while (user32.GetAsyncKeyState(self.hotkey_vk) & 0x8000) != 0:
-                    time.sleep(0.01)
-                    if time.time() - start_wait > 0.6:  # 600ms safety timeout
-                        break
-                time.sleep(0.04) # Settle down time
-            except Exception:
-                time.sleep(0.18) # Fallback delay
             
             # Clear clipboard to cleanly detect the new copy operation
             clear_clipboard()
@@ -1061,6 +1055,13 @@ class GLGOverlayApp:
             if not clipboard_text or not ("Rarity:" in clipboard_text or "Item Class:" in clipboard_text):
                 print("[HOTKEY] Clipboard does not contain valid Path of Exile item copy.")
                 
+                # Check if running as Admin
+                admin_active = False
+                try:
+                    admin_active = ctypes.windll.shell32.IsUserAnAdmin() != 0
+                except Exception:
+                    pass
+                
                 # Write diagnostic info to log
                 try:
                     if getattr(sys, 'frozen', False):
@@ -1073,16 +1074,25 @@ class GLGOverlayApp:
                         f.write(f"Clipboard Text: {repr(clipboard_text)}\n")
                         f.write(f"Physical Ctrl down: {(ctypes.windll.user32.GetAsyncKeyState(0x11) & 0x8000) != 0}\n")
                         f.write(f"Physical Hotkey down: {(ctypes.windll.user32.GetAsyncKeyState(self.hotkey_vk) & 0x8000) != 0}\n")
+                        f.write(f"HUD Running as Admin: {admin_active}\n")
+                        if not admin_active:
+                            f.write("ADVICE: If PoE 2 is running as Administrator, you MUST run this HUD as Administrator too!\n")
                         f.write("==================================================\n")
                 except Exception as log_err:
                     print("Failed to write soft-failure to local debug log:", log_err)
                 
+                # Show advice status
+                status_text = "NO ITEM DETECTED"
+                if not admin_active:
+                    status_text = "RUN AS ADMIN?"
+                    
                 self.ui.gui_queue.put({
                     "action": "set_status",
-                    "text": "NO ITEM DETECTED",
+                    "text": status_text,
                     "color": "#ef4444",
-                    "reset_after": 3000
+                    "reset_after": 4000
                 })
+                self.is_appraising = False
                 return
 
             # Check Force Local Only checkbox
@@ -1153,6 +1163,7 @@ class GLGOverlayApp:
                         print("[LOCAL TRIAGE] Failed to fetch live prices for Force Local fallback:", e)
                         
                 self.ui.gui_queue.put(triage_res)
+                self.is_appraising = False
                 return
 
             # Inject Meta-Context if present
@@ -1235,6 +1246,7 @@ class GLGOverlayApp:
                 
                 # Dispatch successfully completed data to long-running Tkinter queue thread-safely
                 self.ui.gui_queue.put(item_data)
+                self.is_appraising = False
                 
         except Exception as err:
             print("[API] Qualitative structured appraisal failed:", err)
@@ -1263,6 +1275,7 @@ class GLGOverlayApp:
                 "color": "#ef4444",
                 "reset_after": 3000
             })
+            self.is_appraising = False
 
 
 def listen_for_hotkey(app):
