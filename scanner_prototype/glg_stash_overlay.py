@@ -1161,7 +1161,24 @@ class GLGOverlayApp:
         except Exception as err:
             print("[API] Qualitative structured appraisal failed:", err)
             import traceback
-            print(traceback.format_exc())
+            tb_str = traceback.format_exc()
+            print(tb_str)
+            
+            # Write traceback to a local debug log next to the executable
+            try:
+                if getattr(sys, 'frozen', False):
+                    exe_dir = os.path.dirname(sys.executable)
+                else:
+                    exe_dir = os.path.dirname(os.path.abspath(__file__))
+                debug_log_path = os.path.join(exe_dir, "appraisal_debug.log")
+                with open(debug_log_path, "a", encoding="utf-8") as f:
+                    f.write(f"\n=== APPRAISAL ERROR AT {time.strftime('%Y-%m-%d %H:%M:%S')} ===\n")
+                    f.write(f"Error: {err}\n")
+                    f.write(tb_str)
+                    f.write("==================================================\n")
+            except Exception as log_err:
+                print("Failed to write to local debug log:", log_err)
+                
             self.ui.gui_queue.put({
                 "action": "set_status",
                 "text": "APPRAISAL ERROR",
