@@ -9,20 +9,37 @@ import queue
 import tkinter as tk
 from tkinter import ttk
 
+def show_critical_startup_error(title, message):
+    try:
+        import tkinter as tk
+        from tkinter import messagebox
+        root = tk.Tk()
+        root.withdraw()
+        messagebox.showerror(title, message)
+        root.destroy()
+    except Exception:
+        pass
+
 # Import the qualitative schema and deterministic calculators
 try:
     from appraisal_schema import AppraisalDecision, APPRAISAL_SYSTEM_INSTRUCTION
     from trade_api import TradeApiClient, execute_appraisal_strategy, CRAFTING_COSTS_DB
     from appraisal_engine import route_appraisal_request
-except ImportError:
-    print("Error: Missing local appraisal dependencies. Ensure appraisal_schema.py, trade_api.py, and appraisal_engine.py are in the same folder.")
+except ImportError as e:
+    show_critical_startup_error(
+        "GLG HUD Startup Error",
+        f"Missing local appraisal dependencies.\n\nEnsure that appraisal_schema.py, trade_api.py, and appraisal_engine.py are present in the same folder.\n\nDetails: {e}"
+    )
     sys.exit(1)
 
 try:
     from google import genai
     from google.genai import types
-except ImportError:
-    print("Error: The modern 'google-genai' SDK is not installed.")
+except ImportError as e:
+    show_critical_startup_error(
+        "GLG HUD Startup Error",
+        f"The modern 'google-genai' SDK is not installed.\n\nPlease install it using: pip install google-genai\n\nDetails: {e}"
+    )
     sys.exit(1)
 
 # Windows Virtual Key Codes and Hotkey IDs
@@ -66,10 +83,18 @@ class GLGOverlayUI:
     def __init__(self, app_instance):
         self.app = app_instance
         self.root = None
+        self.card_window = None
+        self.settings_window = None
+        
         self.is_overlay_mode = True        # Default mode is Borderless Overlay
         self.active_item = None            # Last parsed item dictionary
         self.history = []                  # Last 5 appraised items
         self.auto_dismiss_job = None
+        
+        # User customization parameters (persisted dynamically during runtime)
+        self.card_opacity = 0.9
+        self.card_size_scale = "Medium"
+        self.hotkey_char = "O"
         
         # Thread-safe GUI event dispatcher queue
         self.gui_queue = queue.Queue()
@@ -81,73 +106,114 @@ class GLGOverlayUI:
         # Icon placeholders
         self.hud_icon = None
         self.window_icon = None
+        self.strip_icon = None
         
-        # Drag coordinates
+        # Drag coordinates for both windows
         self.x = 0
         self.y = 0
+        self.strip_x = 0
+        self.strip_y = 0
 
     def build_gui(self):
+        # 1. Spawn Root: The Top-Right Control Strip (Visual confirmation, settings anchor)
         self.root = tk.Tk()
+        self.root.title("GLG HUD Anchor")
+        self.root.overrideredirect(True)
+        self.root.attributes("-topmost", True)
+        self.root.attributes("-alpha", 0.8) # 80% opacity strip
+        self.root.config(bg='#0c0a09', bd=1, relief="solid", highlightthickness=0, highlightbackground="#c5a880")
+        
+        # Position Control Strip in top right corner of primary screen
+        strip_width, strip_height = 150, 28
+        screen_width = self.root.winfo_screenwidth()
+        strip_x = screen_width - strip_width - 20
+        strip_y = 10
+        self.root.geometry(f"{strip_width}x{strip_height}+{strip_x}+{strip_y}")
+        
+        # Bind dragging to Control Strip
+        self.root.bind("<ButtonPress-1>", self.start_move_strip)
+        self.root.bind("<B1-Motion>", self.on_move_strip)
         
         # Instantiate manual control state variables
-        self.force_local_var = tk.BooleanVar(value=False)
+        self.force_local_var = tk.BooleanVar(value=not self.app.api_enabled)
         self.meta_context_var = tk.StringVar(value="")
         
-        # Load and scale custom logo icon
+        # Load custom branding assets
         try:
+            if getattr(sys, 'frozen', False):
+                base_dir = getattr(sys, '_MEIPASS', os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            else:
+                base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            
+            icon_path = os.path.abspath(os.path.join(base_dir, "assets", "images", "icons", "glg_stash-scanner_icon.png"))
             script_dir = os.path.dirname(os.path.abspath(__file__))
-            # Primary path: assets/images/icons/glg_stash-scanner_icon.png
-            icon_path = os.path.abspath(os.path.join(script_dir, "..", "assets", "images", "icons", "glg_stash-scanner_icon.png"))
             if not os.path.exists(icon_path):
-                # Sibling path: assets/images/icons/glg_stash-scanner_icon.png
-                icon_path = os.path.abspath(os.path.join(script_dir, "assets", "images", "icons", "glg_stash-scanner_icon.png"))
+                icon_path = os.path.abspath(os.path.join(script_dir, "..", "assets", "images", "icons", "glg_stash-scanner_icon.png"))
             if not os.path.exists(icon_path):
-                # Fallback path: divine-hands_icon.png
                 icon_path = os.path.abspath(os.path.join(script_dir, "..", "assets", "images", "icons", "divine-hands_icon.png"))
                 
             if os.path.exists(icon_path):
                 self.window_icon = tk.PhotoImage(file=icon_path)
                 self.root.iconphoto(True, self.window_icon)
-                # Downscale 512px icon (subsample by 6) for Welcome Card header display
+                # Subsampings: Welcome card (sub 6), Control Strip tiny brand (sub 18)
                 self.hud_icon = self.window_icon.subsample(6)
+                self.strip_icon = self.window_icon.subsample(18)
         except Exception as e:
-            print("[HUD] Failed to load custom logo window icon:", e)
+            print("[HUD] Failed to load logo assets:", e)
             
-        self.root.title("GLG PoE2 HUD Appraiser")
-        self.root.attributes("-topmost", True)
-        self.root.overrideredirect(True)
-        self.root.config(bg='#0c0a09')     # Dark Slate slate-950 base
+        # Draw Control Strip contents
+        status_text = "GLG ACTIVE (LOCAL)" if not self.app.api_enabled else "GLG HUD ACTIVE"
+        status_color = "#f59e0b" if not self.app.api_enabled else "#10b981"
         
-        # Bind dragging only in borderless overlay mode
-        self.root.bind("<ButtonPress-1>", self.start_move)
-        self.root.bind("<B1-Motion>", self.on_move)
+        self.lbl_strip_status = tk.Label(self.root, text=status_text, fg=status_color, bg="#0c0a09", font=("Inter", 7, "bold"))
+        self.lbl_strip_status.pack(side="left", padx=(10, 5))
         
-        # Position initially at the center of screen
-        screen_width = self.root.winfo_screenwidth()
-        screen_height = self.root.winfo_screenheight()
-        width, height = 380, 500
-        x = (screen_width - width) // 2
-        y = (screen_height - height) // 2
-        self.root.geometry(f"{width}x{height}+{x}+{y}")
+        btn_strip_settings = tk.Button(
+            self.root, text="⚙", bg="#1c1917", fg="#cbd5e1",
+            activebackground="#2e2a24", activeforeground="#ffd700",
+            font=("Arial", 9), bd=0, relief="solid", cursor="hand2", padx=6,
+            command=self.show_settings
+        )
+        btn_strip_settings.pack(side="right", padx=(2, 2), pady=2, fill="y")
         
-        # Setup modern dark theme styles
+        # Opaque small icon placed in top right next to menu button
+        if self.strip_icon:
+            lbl_strip_logo = tk.Label(self.root, image=self.strip_icon, bg="#0c0a09")
+            lbl_strip_logo.pack(side="right", padx=(2, 2))
+        
+        # 2. Spawn Card Window: Separate top-level overlay popup
+        self.card_window = tk.Toplevel(self.root)
+        self.card_window.title("GLG PoE2 HUD Card")
+        self.card_window.overrideredirect(True)
+        self.card_window.attributes("-topmost", True)
+        self.card_window.attributes("-alpha", self.card_opacity)
+        self.card_window.config(bg='#0c0a09')
+        
+        # Bind dragging to card window
+        self.card_window.bind("<ButtonPress-1>", self.start_move)
+        self.card_window.bind("<B1-Motion>", self.on_move)
+        
+        # Initial Appraisal Card sizing and centering
+        self.resize_card_window()
+        
+        # Setup modern styles inside card window context
         style = ttk.Style()
         style.theme_use('clam')
         style.configure('TFrame', background='#0c0a09')
         style.configure('TLabel', background='#0c0a09', foreground='#cbd5e1')
         
-        # Spawn welcome frame first
-        self.main_container = tk.Frame(self.root, bg="#0c0a09")
+        # Build layout container
+        self.main_container = tk.Frame(self.card_window, bg="#0c0a09")
         self.main_container.pack(fill="both", expand=True)
         self.show_welcome_card()
         
         # Periodically poll queue for thread-safe GUI updates
         self.poll_gui_queue()
         
-        # Keep the welcome splash card visible initially so the user has immediate visual confirmation that the HUD has successfully launched!
-        self.root.deiconify()
-        self.root.lift()
-        self.root.focus_force()
+        # Keep card window visible initially for startup confirmation
+        self.card_window.deiconify()
+        self.card_window.lift()
+        self.card_window.focus_force()
         self.root.mainloop()
 
     def show_welcome_card(self):
@@ -210,9 +276,9 @@ class GLGOverlayUI:
             self.history.insert(0, item_data)
             self.history = self.history[:5]  # Limit history to 5 entries
             
-        self.root.deiconify()
-        self.root.lift()
-        self.root.focus_force()
+        self.card_window.deiconify()
+        self.card_window.lift()
+        self.card_window.focus_force()
         
         if self.is_overlay_mode:
             self.arm_auto_dismiss()
@@ -263,7 +329,7 @@ class GLGOverlayUI:
             control_row, text="✕", bg="#0c0a09", fg="#888279",
             activebackground="#1c1917", activeforeground="#ef4444",
             font=("Arial", 10, "bold"), bd=0, cursor="hand2",
-            command=self.root.withdraw
+            command=self.card_window.withdraw
         )
         btn_close.pack(side="right")
         
@@ -525,33 +591,195 @@ class GLGOverlayUI:
     def toggle_view_mode(self):
         """Switches dynamically between overlay card and persistent second screen."""
         self.is_overlay_mode = not self.is_overlay_mode
-        self.root.withdraw()
+        self.card_window.withdraw()
         
         if self.is_overlay_mode:
-            self.root.overrideredirect(True)
-            self.root.attributes("-topmost", True)
-            self.root.geometry("380x500")
+            self.card_window.overrideredirect(True)
+            self.card_window.attributes("-topmost", True)
             self.cancel_auto_dismiss()
             self.arm_auto_dismiss()
         else:
-            self.root.overrideredirect(False)
-            self.root.attributes("-topmost", False)
-            self.root.geometry("700x520")
+            self.card_window.overrideredirect(False)
+            self.card_window.attributes("-topmost", False)
             self.cancel_auto_dismiss()
             
-        self.root.deiconify()
+        self.resize_card_window()
+        self.card_window.deiconify()
         self.render_layout()
 
     def arm_auto_dismiss(self):
         self.cancel_auto_dismiss()
-        self.auto_dismiss_job = self.root.after(10000, self.root.withdraw)
+        self.auto_dismiss_job = self.card_window.after(10000, self.card_window.withdraw)
 
     def cancel_auto_dismiss(self):
         if self.auto_dismiss_job:
-            self.root.after_cancel(self.auto_dismiss_job)
+            self.card_window.after_cancel(self.auto_dismiss_job)
             self.auto_dismiss_job = None
 
-    # Move window binding coordinates
+    def resize_card_window(self):
+        """Sizes and centers the appraisal card window according to selected scale size."""
+        if not hasattr(self, "card_window") or not self.card_window.winfo_exists():
+            return
+            
+        # Standard size profiles
+        if self.is_overlay_mode:
+            if self.card_size_scale == "Small":
+                width, height = 320, 420
+            elif self.card_size_scale == "Large":
+                width, height = 440, 580
+            else: # Medium
+                width, height = 380, 500
+                
+            screen_width = self.card_window.winfo_screenwidth()
+            screen_height = self.card_window.winfo_screenheight()
+            x = (screen_width - width) // 2
+            y = (screen_height - height) // 2
+            self.card_window.geometry(f"{width}x{height}+{x}+{y}")
+        else: # Second Screen persistent mode
+            if self.card_size_scale == "Small":
+                width, height = 620, 440
+            elif self.card_size_scale == "Large":
+                width, height = 780, 600
+            else: # Medium
+                width, height = 700, 520
+                
+            screen_width = self.card_window.winfo_screenwidth()
+            screen_height = self.card_window.winfo_screenheight()
+            x = (screen_width - width) // 2
+            y = (screen_height - height) // 2
+            self.card_window.geometry(f"{width}x{height}+{x}+{y}")
+
+    def show_settings(self):
+        """Spawns the HUD configuration panel for customizing hotkeys, opacity, and scale size."""
+        if hasattr(self, "settings_window") and self.settings_window.winfo_exists():
+            self.settings_window.lift()
+            self.settings_window.focus_force()
+            return
+            
+        self.settings_window = tk.Toplevel(self.root)
+        self.settings_window.title("GLG HUD Settings")
+        self.settings_window.geometry("320x340")
+        self.settings_window.config(bg="#0c0a09", bd=1, relief="solid", highlightthickness=0)
+        self.settings_window.attributes("-topmost", True)
+        
+        # Center settings window on screen
+        sw = self.settings_window.winfo_screenwidth()
+        sh = self.settings_window.winfo_screenheight()
+        x = (sw - 320) // 2
+        y = (sh - 340) // 2
+        self.settings_window.geometry(f"320x340+{x}+{y}")
+        
+        # Header Title
+        lbl_s_title = tk.Label(self.settings_window, text="HUD CONFIGURATION", fg="#ffd700", bg="#0c0a09", font=("Cinzel", 11, "bold"))
+        lbl_s_title.pack(pady=10)
+        
+        # 1. Opacity Selector
+        lbl_op = tk.Label(self.settings_window, text="Appraisal Card Opacity:", fg="#a2a1a0", bg="#0c0a09", font=("Inter", 8, "bold"))
+        lbl_op.pack(anchor="w", padx=20, pady=(10, 2))
+        
+        op_frame = tk.Frame(self.settings_window, bg="#0c0a09")
+        op_frame.pack(fill="x", padx=20)
+        
+        opacities = [("50%", 0.5), ("80%", 0.8), ("90%", 0.9), ("100%", 1.0)]
+        self.opacity_buttons = {}
+        for label, val in opacities:
+            btn_op = tk.Button(
+                op_frame, text=label,
+                activebackground="#ffd700", activeforeground="#0c0a09",
+                font=("Inter", 7, "bold"), bd=1, relief="solid", cursor="hand2",
+                command=lambda v=val: self.update_opacity_setting(v)
+            )
+            btn_op.pack(side="left", fill="x", expand=True, padx=2)
+            self.opacity_buttons[val] = btn_op
+            
+        # 2. Scale / Size Selector
+        lbl_sz = tk.Label(self.settings_window, text="Appraisal Card Size:", fg="#a2a1a0", bg="#0c0a09", font=("Inter", 8, "bold"))
+        lbl_sz.pack(anchor="w", padx=20, pady=(15, 2))
+        
+        sz_frame = tk.Frame(self.settings_window, bg="#0c0a09")
+        sz_frame.pack(fill="x", padx=20)
+        
+        sizes = ["Small", "Medium", "Large"]
+        self.size_buttons = {}
+        for size in sizes:
+            btn_sz = tk.Button(
+                sz_frame, text=size,
+                activebackground="#ffd700", activeforeground="#0c0a09",
+                font=("Inter", 7, "bold"), bd=1, relief="solid", cursor="hand2",
+                command=lambda s=size: self.update_size_setting(s)
+            )
+            btn_sz.pack(side="left", fill="x", expand=True, padx=2)
+            self.size_buttons[size] = btn_sz
+            
+        self.refresh_settings_buttons_ui()
+            
+        # 3. Hotkey Modifier
+        lbl_hk = tk.Label(self.settings_window, text="Appraisal Hotkey: Alt + ", fg="#a2a1a0", bg="#0c0a09", font=("Inter", 8, "bold"))
+        lbl_hk.pack(anchor="w", padx=20, pady=(15, 2))
+        
+        hk_frame = tk.Frame(self.settings_window, bg="#0c0a09")
+        hk_frame.pack(fill="x", padx=20)
+        
+        self.ent_hk = tk.Entry(hk_frame, bg="#12100e", fg="#ffd700", insertbackground="#ffd700", bd=1, relief="solid", font=("Inter", 9), width=10, justify="center")
+        self.ent_hk.insert(0, self.hotkey_char)
+        self.ent_hk.pack(side="left", padx=5)
+        
+        btn_save_hk = tk.Button(
+            hk_frame, text="Apply Hotkey", bg="#1c1917", fg="#c5a880", font=("Inter", 8, "bold"), bd=1, relief="solid", cursor="hand2",
+            command=self.apply_new_hotkey
+        )
+        btn_save_hk.pack(side="left", padx=5)
+        
+        # Close Button
+        btn_close = tk.Button(
+            self.settings_window, text="Close Settings", bg="#c5a880", fg="#0c0a09", font=("Inter", 9, "bold"), bd=1, relief="solid", cursor="hand2",
+            command=self.settings_window.destroy
+        )
+        btn_close.pack(pady=20)
+
+    def refresh_settings_buttons_ui(self):
+        """Refreshes active/inactive styles for settings buttons dynamically."""
+        if not hasattr(self, "settings_window") or not self.settings_window.winfo_exists():
+            return
+            
+        # Update Opacity Buttons
+        for val, btn in self.opacity_buttons.items():
+            if self.card_opacity == val:
+                btn.config(bg="#c5a880", fg="#0c0a09")
+            else:
+                btn.config(bg="#1c1917", fg="#cbd5e1")
+                
+        # Update Size Buttons
+        for size, btn in self.size_buttons.items():
+            if self.card_size_scale == size:
+                btn.config(bg="#c5a880", fg="#0c0a09")
+            else:
+                btn.config(bg="#1c1917", fg="#cbd5e1")
+
+    def update_opacity_setting(self, value):
+        self.card_opacity = value
+        if hasattr(self, "card_window") and self.card_window.winfo_exists():
+            self.card_window.attributes("-alpha", self.card_opacity)
+        self.refresh_settings_buttons_ui()
+
+    def update_size_setting(self, value):
+        self.card_size_scale = value
+        self.refresh_settings_buttons_ui()
+        self.resize_card_window()
+
+    def apply_new_hotkey(self):
+        from tkinter import messagebox
+        new_key = self.ent_hk.get().strip().upper()
+        if len(new_key) != 1 or not new_key.isalpha():
+            messagebox.showerror("Invalid Hotkey", "Please enter a single alphabetical letter (A-Z) representing the hotkey shortcut.")
+            return
+            
+        self.hotkey_char = new_key
+        new_vk = ord(self.hotkey_char)
+        self.app.update_hotkey_registration(new_vk)
+        messagebox.showinfo("Hotkey Registered", f"Appraisal hotkey successfully updated to: Alt + {self.hotkey_char}")
+
+    # Move appraisal card window binding coordinates
     def start_move(self, event):
         self.x = event.x
         self.y = event.y
@@ -561,6 +789,18 @@ class GLGOverlayUI:
             return  # Allow OS standard decoration handling
         deltax = event.x - self.x
         deltay = event.y - self.y
+        x = self.card_window.winfo_x() + deltax
+        y = self.card_window.winfo_y() + deltay
+        self.card_window.geometry(f"+{x}+{y}")
+
+    # Move Control Strip window binding coordinates
+    def start_move_strip(self, event):
+        self.strip_x = event.x
+        self.strip_y = event.y
+
+    def on_move_strip(self, event):
+        deltax = event.x - self.strip_x
+        deltay = event.y - self.strip_y
         x = self.root.winfo_x() + deltax
         y = self.root.winfo_y() + deltay
         self.root.geometry(f"+{x}+{y}")
@@ -569,8 +809,32 @@ class GLGOverlayUI:
         """Pulls from thread-safe queue to handle direct background callbacks."""
         try:
             while True:
-                item_data = self.gui_queue.get_nowait()
-                self.update_item_display(item_data)
+                data = self.gui_queue.get_nowait()
+                if isinstance(data, dict) and data.get("action") == "show_warning":
+                    from tkinter import messagebox
+                    messagebox.showwarning(data.get("title", "Warning"), data.get("message", ""))
+                elif isinstance(data, dict) and data.get("action") == "show_info":
+                    from tkinter import messagebox
+                    messagebox.showinfo(data.get("title", "Info"), data.get("message", ""))
+                elif isinstance(data, dict) and data.get("action") == "set_status":
+                    text = data.get("text", "")
+                    color = data.get("color", "#cbd5e1")
+                    reset_after = data.get("reset_after", None)
+                    
+                    if hasattr(self, "lbl_strip_status") and self.lbl_strip_status.winfo_exists():
+                        self.lbl_strip_status.config(text=text, fg=color)
+                        
+                    if reset_after:
+                        default_text = "GLG ACTIVE (LOCAL)" if not self.app.api_enabled else "GLG HUD ACTIVE"
+                        default_color = "#f59e0b" if not self.app.api_enabled else "#10b981"
+                        self.root.after(reset_after, lambda: self.lbl_strip_status.config(text=default_text, fg=default_color) if self.lbl_strip_status.winfo_exists() else None)
+                else:
+                    self.update_item_display(data)
+                    # Reset status to active after successful appraisal display
+                    default_text = "GLG ACTIVE (LOCAL)" if not self.app.api_enabled else "GLG HUD ACTIVE"
+                    default_color = "#f59e0b" if not self.app.api_enabled else "#10b981"
+                    if hasattr(self, "lbl_strip_status") and self.lbl_strip_status.winfo_exists():
+                        self.lbl_strip_status.config(text=default_text, fg=default_color)
         except queue.Empty:
             pass
         self.root.after(100, self.poll_gui_queue)
@@ -579,13 +843,29 @@ class GLGOverlayUI:
 class GLGOverlayApp:
     def __init__(self):
         self.api_key = self.load_api_key()
+        self.api_enabled = True
         if not self.api_key:
-            print("Error: Gemini API Key not found. Set it in config.json or GEMINI_API_KEY environment.")
-            sys.exit(1)
-            
-        self.client = genai.Client(api_key=self.api_key)
+            print("[HUD] Warning: Gemini API Key not found. Starting in OFFLINE/LOCAL mode.")
+            self.api_enabled = False
+            self.client = None
+        else:
+            try:
+                self.client = genai.Client(api_key=self.api_key)
+            except Exception as e:
+                print(f"[HUD] Warning: Failed to initialize Gemini Client: {e}. Starting in OFFLINE/LOCAL mode.")
+                self.api_enabled = False
+                self.client = None
+                
         self.trade_client = TradeApiClient(league="Aldur")
+        self.hotkey_thread_id = None
         self.ui = GLGOverlayUI(self)
+
+    def update_hotkey_registration(self, new_vk):
+        if self.hotkey_thread_id:
+            WM_USER = 0x0400
+            WM_UPDATE_HOTKEY = WM_USER + 100
+            # Thread-safe Win32 post thread message
+            ctypes.windll.user32.PostThreadMessageW(self.hotkey_thread_id, WM_UPDATE_HOTKEY, new_vk, 0)
 
     def load_api_key(self):
         try:
@@ -614,19 +894,32 @@ class GLGOverlayApp:
         time.sleep(0.12)
 
     def appraise_clipboard(self):
-        print("[HOTKEY] Alt+O triggered! Grabbing item statistics...")
+        print("[HOTKEY] Appraisal triggered! Grabbing item statistics...")
+        
+        # Immediate status feedback
+        self.ui.gui_queue.put({
+            "action": "set_status",
+            "text": "APPRAISING...",
+            "color": "#f59e0b"
+        })
+        
         self.simulate_ctrl_c()
         
         clipboard_text = get_clipboard_text()
-        if not clipboard_text:
-            print("[HOTKEY] Failed to read clipboard.")
+        if not clipboard_text or not ("Rarity:" in clipboard_text or "Item Class:" in clipboard_text):
+            print("[HOTKEY] Clipboard does not contain valid Path of Exile item copy.")
+            self.ui.gui_queue.put({
+                "action": "set_status",
+                "text": "NO ITEM DETECTED",
+                "color": "#ef4444",
+                "reset_after": 3000
+            })
             return
 
-        if not ("Rarity:" in clipboard_text or "Item Class:" in clipboard_text):
-            print("[HOTKEY] Clipboard does not contain valid Path of Exile item copy.")        # Check Force Local Only checkbox
-        force_local = False
+        # Check Force Local Only checkbox
+        force_local = not self.api_enabled
         if self.ui.force_local_var:
-            force_local = self.ui.force_local_var.get()
+            force_local = force_local or self.ui.force_local_var.get()
 
         # Engage Local Triage layer!
         triage_res = route_appraisal_request(clipboard_text, self.trade_client)
@@ -750,20 +1043,37 @@ class GLGOverlayApp:
             
         except Exception as err:
             print("[API] Qualitative structured appraisal failed:", err)
+            self.ui.gui_queue.put({
+                "action": "set_status",
+                "text": "APPRAISAL ERROR",
+                "color": "#ef4444",
+                "reset_after": 3000
+            })
 
 
 def listen_for_hotkey(app):
     user32 = ctypes.windll.user32
     
-    if not user32.RegisterHotKey(None, HOTKEY_ID_APPRAISE, MOD_ALT, HOTKEY_KEY_APPRAISE):
+    # Store the background thread's ID for PostThreadMessageW
+    app.hotkey_thread_id = ctypes.windll.kernel32.GetCurrentThreadId()
+    
+    current_vk = HOTKEY_KEY_APPRAISE
+    if not user32.RegisterHotKey(None, HOTKEY_ID_APPRAISE, MOD_ALT, current_vk):
         print("Warning: Failed to register global hotkey Alt+O.")
-        return
-        
-    print("==================================================")
-    print("[SUCCESS] Standalone Persistent HUD Active!")
-    print("--------------------------------------------------")
-    print("[HOTKEY] Press Alt+O over any in-game item to appraise!")
-    print("==================================================")
+        app.ui.gui_queue.put({
+            "action": "show_warning",
+            "title": "Hotkey Conflict",
+            "message": "Failed to register global hotkey Alt+O. It might be in use by another program (e.g., Awakened PoE Trade).\n\nYou can customize the hotkey in the settings."
+        })
+    else:
+        print("==================================================")
+        print("[SUCCESS] Standalone Persistent HUD Active!")
+        print("--------------------------------------------------")
+        print("[HOTKEY] Press Alt+O over any in-game item to appraise!")
+        print("==================================================")
+    
+    WM_USER = 0x0400
+    WM_UPDATE_HOTKEY = WM_USER + 100
     
     try:
         msg = ctypes.wintypes.MSG()
@@ -772,6 +1082,19 @@ def listen_for_hotkey(app):
                 if msg.wParam == HOTKEY_ID_APPRAISE:
                     # Run API and math on separate daemon thread to completely prevent GUI freezes
                     threading.Thread(target=app.appraise_clipboard, daemon=True).start()
+            elif msg.message == WM_UPDATE_HOTKEY:
+                # Unregister old hotkey
+                user32.UnregisterHotKey(None, HOTKEY_ID_APPRAISE)
+                current_vk = msg.wParam
+                if not user32.RegisterHotKey(None, HOTKEY_ID_APPRAISE, MOD_ALT, current_vk):
+                    print(f"Warning: Failed to register global hotkey Alt+{chr(current_vk)}.")
+                    app.ui.gui_queue.put({
+                        "action": "show_warning",
+                        "title": "Hotkey Conflict",
+                        "message": f"Failed to register the new hotkey Alt+{chr(current_vk)}. It might be in use by another program."
+                    })
+                else:
+                    print(f"[HUD] Successfully updated global hotkey to Alt+{chr(current_vk)}")
             user32.TranslateMessage(ctypes.byref(msg))
             user32.DispatchMessageW(ctypes.byref(msg))
     finally:
