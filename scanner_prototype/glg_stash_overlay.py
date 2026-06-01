@@ -800,12 +800,21 @@ class GLGOverlayUI:
             )
             chk_startup.pack(anchor="w")
             
-            # Close Button
+            # Action Buttons Row
+            btn_row = tk.Frame(self.settings_window, bg="#0c0a09")
+            btn_row.pack(pady=20)
+            
             btn_close = tk.Button(
-                self.settings_window, text="Close Settings", bg="#c5a880", fg="#0c0a09", font=("Inter", 9, "bold"), bd=1, relief="solid", cursor="hand2",
+                btn_row, text="Close Settings", bg="#1c1917", fg="#c5a880", font=("Inter", 9, "bold"), bd=1, relief="solid", cursor="hand2", padx=10,
                 command=self.settings_window.destroy
             )
-            btn_close.pack(pady=20)
+            btn_close.pack(side="left", padx=5)
+            
+            btn_quit = tk.Button(
+                btn_row, text="Quit HUD", bg="#7f1d1d", fg="#fca5a5", font=("Inter", 9, "bold"), bd=1, relief="solid", cursor="hand2", padx=10,
+                command=self.root.destroy
+            )
+            btn_quit.pack(side="right", padx=5)
         except Exception as err:
             import traceback
             print("[HUD] Failed to open settings panel:", err)
@@ -991,8 +1000,17 @@ class GLGOverlayApp:
                 "color": "#f59e0b"
             })
             
-            # Wait a short moment for physical hotkey keys to be physically released by the user
-            time.sleep(0.18)
+            # Wait until the user physically releases the hotkey (e.g., F2) to prevent key-combo conflicts in game client
+            try:
+                user32 = ctypes.windll.user32
+                start_wait = time.time()
+                while (user32.GetAsyncKeyState(HOTKEY_KEY_APPRAISE) & 0x8000) != 0:
+                    time.sleep(0.01)
+                    if time.time() - start_wait > 0.6:  # 600ms safety timeout
+                        break
+                time.sleep(0.04) # Settle down time
+            except Exception:
+                time.sleep(0.18) # Fallback delay
             
             self.simulate_ctrl_c()
             
