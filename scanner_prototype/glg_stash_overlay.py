@@ -78,6 +78,10 @@ class GLGOverlayUI:
         self.force_local_var = None
         self.meta_context_var = None
         
+        # Icon placeholders
+        self.hud_icon = None
+        self.window_icon = None
+        
         # Drag coordinates
         self.x = 0
         self.y = 0
@@ -89,6 +93,26 @@ class GLGOverlayUI:
         self.force_local_var = tk.BooleanVar(value=False)
         self.meta_context_var = tk.StringVar(value="")
         
+        # Load and scale custom logo icon
+        try:
+            script_dir = os.path.dirname(os.path.abspath(__file__))
+            # Primary path: assets/images/icons/glg_stash-scanner_icon.png
+            icon_path = os.path.abspath(os.path.join(script_dir, "..", "assets", "images", "icons", "glg_stash-scanner_icon.png"))
+            if not os.path.exists(icon_path):
+                # Sibling path: assets/images/icons/glg_stash-scanner_icon.png
+                icon_path = os.path.abspath(os.path.join(script_dir, "assets", "images", "icons", "glg_stash-scanner_icon.png"))
+            if not os.path.exists(icon_path):
+                # Fallback path: divine-hands_icon.png
+                icon_path = os.path.abspath(os.path.join(script_dir, "..", "assets", "images", "icons", "divine-hands_icon.png"))
+                
+            if os.path.exists(icon_path):
+                self.window_icon = tk.PhotoImage(file=icon_path)
+                self.root.iconphoto(True, self.window_icon)
+                # Downscale 512px icon (subsample by 6) for Welcome Card header display
+                self.hud_icon = self.window_icon.subsample(6)
+        except Exception as e:
+            print("[HUD] Failed to load custom logo window icon:", e)
+            
         self.root.title("GLG PoE2 HUD Appraiser")
         self.root.attributes("-topmost", True)
         self.root.overrideredirect(True)
@@ -145,11 +169,22 @@ class GLGOverlayUI:
         )
         btn_close.pack(side="right")
         
-        lbl_w = tk.Label(
-            welcome_frame, text="GLG PoE2 HUD", fg="#f7d05e", bg="#0c0a09",
-            font=("Cinzel", 16, "bold")
-        )
-        lbl_w.pack(pady=(80, 10))
+        # If custom logo exists, display it centered at the top!
+        if self.hud_icon:
+            lbl_icon = tk.Label(welcome_frame, image=self.hud_icon, bg="#0c0a09")
+            lbl_icon.pack(pady=(40, 10))
+            
+            lbl_w = tk.Label(
+                welcome_frame, text="GLG PoE2 HUD", fg="#f7d05e", bg="#0c0a09",
+                font=("Cinzel", 16, "bold")
+            )
+            lbl_w.pack(pady=(5, 5))
+        else:
+            lbl_w = tk.Label(
+                welcome_frame, text="GLG PoE2 HUD", fg="#f7d05e", bg="#0c0a09",
+                font=("Cinzel", 16, "bold")
+            )
+            lbl_w.pack(pady=(80, 10))
         
         lbl_h = tk.Label(
             welcome_frame, text="READY TO EVALUATE\nHover item in-game and press Alt+O",
