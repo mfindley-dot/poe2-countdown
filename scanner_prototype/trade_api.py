@@ -48,6 +48,7 @@ class TradeApiClient:
         self.last_request_time = 0.0
         self.request_delay = 1.8           # Strict rate-limit delay (1.8s between calls)
         self.user_agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) PoE2Appraiser/1.0"
+        self.last_query_id = None
         self.cache = self._load_cache()
 
     def _load_cache(self) -> Dict[str, Any]:
@@ -236,6 +237,7 @@ class TradeApiClient:
 
         result_ids = search_res["result"]
         query_id = search_res["id"]
+        self.last_query_id = query_id
         
         # Defensive limit: Fetch only top 3 items to completely avoid 429 lockouts
         fetch_res = self.fetch_items(result_ids[:3], query_id)
@@ -356,6 +358,7 @@ class TradeApiClient:
             
         result_ids = search_res["result"]
         query_id = search_res["id"]
+        self.last_query_id = query_id
         
         # Heavily throttled: Fetch at most 10 items to prevent 429 locks
         fetch_res = self.fetch_items(result_ids[:10], query_id)

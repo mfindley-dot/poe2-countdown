@@ -464,7 +464,52 @@ class GLGOverlayUI:
                 parent, text=f'"{flavor}"', fg="#d85757", bg="#0c0a09",
                 font=("Inter", 8, "italic"), wraplength=320, justify="center"
             )
-            lbl_flavor.pack(pady=(5, 5))
+            lbl_flavor.pack(pady=(2, 2))
+
+        # Key Stats Roll Evaluations
+        key_evals = item.get("key_stats_evaluation", [])
+        if key_evals:
+            eval_frame = tk.Frame(parent, bg="#0c0a09")
+            eval_frame.pack(fill="x", padx=20, pady=(2, 2))
+            
+            lbl_eval_h = tk.Label(
+                eval_frame, text="KEY STAT ROLL RATINGS", fg="#c5a880",
+                bg="#0c0a09", font=("Inter", 8, "bold")
+            )
+            lbl_eval_h.pack(anchor="center", pady=(0, 2))
+            
+            for ev in key_evals:
+                stat_name = ev.get("stat_name", "")
+                actual = ev.get("actual_value", 0)
+                actual_str = str(int(actual)) if isinstance(actual, (int, float)) and actual.is_integer() else str(actual)
+                
+                min_v = ev.get("min_possible", 0)
+                max_v = ev.get("max_possible", 0)
+                min_str = str(int(min_v)) if isinstance(min_v, (int, float)) and min_v.is_integer() else str(min_v)
+                max_str = str(int(max_v)) if isinstance(max_v, (int, float)) and max_v.is_integer() else str(max_v)
+                
+                rating = ev.get("roll_rating", "Average")
+                r_color = "#10b981"
+                if rating.lower() in ["perfect", "excellent"]:
+                    r_color = "#10b981"
+                elif rating.lower() in ["above average", "great"]:
+                    r_color = "#34d399"
+                elif rating.lower() in ["average", "moderate"]:
+                    r_color = "#f59e0b"
+                else:
+                    r_color = "#ef4444"
+                    
+                lbl_ev = tk.Label(
+                    eval_frame, text=f"• {stat_name}: {actual_str} (Range: {min_str}-{max_str})",
+                    fg="#cbd5e1", bg="#0c0a09", font=("Inter", 8), anchor="w"
+                )
+                lbl_ev.pack(fill="x")
+                
+                lbl_rat = tk.Label(
+                    eval_frame, text=f"   Rating: {rating}",
+                    fg=r_color, bg="#0c0a09", font=("Inter", 8, "bold"), anchor="w"
+                )
+                lbl_rat.pack(fill="x", pady=(0, 2))
 
         # Dynamic Valuations Footer
         footer_frame = tk.Frame(parent, bg="#12100e", bd=1, relief="solid", highlightthickness=0)
@@ -481,6 +526,24 @@ class GLGOverlayUI:
             fg="#ffd700", bg="#12100e", font=("Cinzel", 12, "bold")
         )
         lbl_price.pack(pady=(2, 2))
+
+        # Trade search button link
+        query_id = item.get("last_query_id")
+        if query_id:
+            def open_trade_site():
+                import webbrowser
+                league = getattr(self.app.trade_client, "league", "Aldur")
+                url = f"https://www.pathofexile.com/trade/search/poe2/{league}/{query_id}"
+                print(f"[HUD] Opening trade search in browser: {url}")
+                webbrowser.open(url)
+
+            btn_trade = tk.Button(
+                footer_frame, text="✥ VIEW NEIGHBORS ON TRADE SITE ✥", bg="#1c1917", fg="#c5a880",
+                activebackground="#2e2a24", activeforeground="#f7d05e",
+                font=("Inter", 7, "bold"), bd=1, relief="solid", cursor="hand2",
+                padx=10, command=open_trade_site
+            )
+            btn_trade.pack(pady=(2, 4))
 
         # 🚦 Confidence LED Indicator Light (Trust Index)
         score = item.get("confidence_score", 100)
@@ -702,11 +765,11 @@ class GLGOverlayUI:
         # Standard size profiles
         if self.is_overlay_mode:
             if self.card_size_scale == "Small":
-                width, height = 320, 420
+                width, height = 320, 520
             elif self.card_size_scale == "Large":
-                width, height = 440, 580
+                width, height = 440, 700
             else: # Medium
-                width, height = 380, 500
+                width, height = 380, 600
                 
             screen_width = self.card_window.winfo_screenwidth()
             screen_height = self.card_window.winfo_screenheight()
@@ -715,11 +778,11 @@ class GLGOverlayUI:
             self.card_window.geometry(f"{width}x{height}+{x}+{y}")
         else: # Second Screen persistent mode
             if self.card_size_scale == "Small":
-                width, height = 620, 440
+                width, height = 620, 500
             elif self.card_size_scale == "Large":
-                width, height = 780, 600
+                width, height = 780, 700
             else: # Medium
-                width, height = 700, 520
+                width, height = 700, 600
                 
             screen_width = self.card_window.winfo_screenwidth()
             screen_height = self.card_window.winfo_screenheight()
@@ -737,7 +800,7 @@ class GLGOverlayUI:
                 
             self.settings_window = tk.Toplevel(self.root)
             self.settings_window.title("GLG HUD Settings")
-            self.settings_window.geometry("320x400")
+            self.settings_window.geometry("320x480")
             self.settings_window.config(bg="#0c0a09", bd=1, relief="solid", highlightthickness=0)
             self.settings_window.attributes("-topmost", True)
             
@@ -745,8 +808,8 @@ class GLGOverlayUI:
             sw = self.settings_window.winfo_screenwidth()
             sh = self.settings_window.winfo_screenheight()
             x = (sw - 320) // 2
-            y = (sh - 400) // 2
-            self.settings_window.geometry(f"320x400+{x}+{y}")
+            y = (sh - 480) // 2
+            self.settings_window.geometry(f"320x480+{x}+{y}")
             
             # Header Title
             lbl_s_title = tk.Label(self.settings_window, text="HUD CONFIGURATION", fg="#ffd700", bg="#0c0a09", font=("Cinzel", 11, "bold"))
@@ -809,6 +872,13 @@ class GLGOverlayUI:
             )
             btn_save_hk.pack(side="left", padx=5)
             
+            # 3.b. Active Meta-Context Tuning
+            lbl_meta = tk.Label(self.settings_window, text="Meta-Context (e.g., Fubgun Coefficient):", fg="#a2a1a0", bg="#0c0a09", font=("Inter", 8, "bold"))
+            lbl_meta.pack(anchor="w", padx=20, pady=(15, 2))
+            
+            ent_meta_s = tk.Entry(self.settings_window, textvariable=self.meta_context_var, bg="#12100e", fg="#ffd700", insertbackground="#ffd700", bd=1, relief="solid", font=("Inter", 8))
+            ent_meta_s.pack(fill="x", padx=20, pady=(0, 2))
+
             # 4. Startup Toggle (Start with Windows Registry)
             lbl_su = tk.Label(self.settings_window, text="Windows System Boot Options:", fg="#a2a1a0", bg="#0c0a09", font=("Inter", 8, "bold"))
             lbl_su.pack(anchor="w", padx=20, pady=(15, 2))
@@ -1259,6 +1329,7 @@ class GLGOverlayApp:
                     
                 item_data["estimated_price_string"] = final_price
                 item_data["bot_culling_logs"] = f"Archetype: {item_data['target_archetype']}"
+                item_data["last_query_id"] = getattr(self.trade_client, "last_query_id", None)
                 
                 # Dispatch successfully completed data to long-running Tkinter queue thread-safely
                 self.ui.gui_queue.put(item_data)
