@@ -120,8 +120,10 @@ class GLGOverlayUI:
         # Periodically poll queue for thread-safe GUI updates
         self.poll_gui_queue()
         
-        # Withdraw first so it stays completely hidden until first appraisal
-        self.root.withdraw()
+        # Keep the welcome splash card visible initially so the user has immediate visual confirmation that the HUD has successfully launched!
+        self.root.deiconify()
+        self.root.lift()
+        self.root.focus_force()
         self.root.mainloop()
 
     def show_welcome_card(self):
@@ -131,11 +133,23 @@ class GLGOverlayUI:
         welcome_frame = tk.Frame(self.main_container, bg="#0c0a09", bd=1, relief="solid", highlightthickness=0, highlightbackground="#c5a880")
         welcome_frame.pack(fill="both", expand=True, padx=8, pady=8)
         
+        # Corner control row for closing / withdrawing the HUD to run silently in the background
+        control_row = tk.Frame(welcome_frame, bg="#0c0a09")
+        control_row.pack(fill="x", padx=10, pady=(5, 0))
+        
+        btn_close = tk.Button(
+            control_row, text="✕", bg="#0c0a09", fg="#888279",
+            activebackground="#1c1917", activeforeground="#ef4444",
+            font=("Arial", 10, "bold"), bd=0, cursor="hand2",
+            command=self.root.withdraw
+        )
+        btn_close.pack(side="right")
+        
         lbl_w = tk.Label(
             welcome_frame, text="GLG PoE2 HUD", fg="#f7d05e", bg="#0c0a09",
             font=("Cinzel", 16, "bold")
         )
-        lbl_w.pack(pady=(120, 10))
+        lbl_w.pack(pady=(80, 10))
         
         lbl_h = tk.Label(
             welcome_frame, text="READY TO EVALUATE\nHover item in-game and press Alt+O",
