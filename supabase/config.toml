@@ -1,0 +1,5 @@
+[functions.generate-gemini]
+verify_jwt = false
+
+[functions.appraise-item]
+verify_jwt = false

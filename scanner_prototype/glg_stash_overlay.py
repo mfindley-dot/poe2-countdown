@@ -71,16 +71,6 @@ except ImportError as e:
     )
     sys.exit(1)
 
-try:
-    from google import genai
-    from google.genai import types
-except ImportError as e:
-    show_critical_startup_error(
-        "GLG HUD Startup Error",
-        f"The modern 'google-genai' SDK is not installed.\n\nPlease install it using: pip install google-genai\n\nDetails: {e}"
-    )
-    sys.exit(1)
-
 # Windows Virtual Key Codes and Hotkey IDs
 HOTKEY_ID_APPRAISE = 1
 HOTKEY_ID_SYNC = 2
@@ -88,7 +78,7 @@ HOTKEY_ID_SYNC = 2
 MOD_ALT = 0x0001
 MOD_CONTROL = 0x0002
 
-HOTKEY_KEY_APPRAISE = 0x4F  # Alt+O (Virtual key code for 'O')
+HOTKEY_KEY_APPRAISE = 0x71  # Ctrl+F2 (Virtual key code for F2 is 0x71)
 HOTKEY_KEY_SYNC = 0x55      # Alt+U (Virtual key code for 'U')
 
 # Native Win32 thread-safe clipboard reader
@@ -133,7 +123,7 @@ class GLGOverlayUI:
         # User customization parameters (persisted dynamically during runtime)
         self.card_opacity = 0.9
         self.card_size_scale = "Medium"
-        self.hotkey_char = "O"
+        self.hotkey_char = "F2"
         
         # Thread-safe GUI event dispatcher queue
         self.gui_queue = queue.Queue()
@@ -163,7 +153,7 @@ class GLGOverlayUI:
         self.root.config(bg='#0c0a09', bd=1, relief="solid", highlightthickness=0, highlightbackground="#c5a880")
         
         # Position Control Strip in top right corner of primary screen
-        strip_width, strip_height = 210, 28
+        strip_width, strip_height = 280, 28
         screen_width = self.root.winfo_screenwidth()
         strip_x = screen_width - strip_width - 20
         strip_y = 10
@@ -174,7 +164,7 @@ class GLGOverlayUI:
         self.root.bind("<B1-Motion>", self.on_move_strip)
         
         # Instantiate manual control state variables
-        self.force_local_var = tk.BooleanVar(value=not self.app.api_enabled)
+        self.force_local_var = tk.BooleanVar(value=False)
         self.meta_context_var = tk.StringVar(value="")
         
         # Load custom branding assets
@@ -201,10 +191,10 @@ class GLGOverlayUI:
             print("[HUD] Failed to load logo assets:", e)
             
         # Draw Control Strip contents
-        status_text = "GLG ACTIVE (LOCAL)" if not self.app.api_enabled else "GLG HUD ACTIVE"
-        status_color = "#f59e0b" if not self.app.api_enabled else "#10b981"
+        status_text = "GLG HUD ACTIVE"
+        status_color = "#10b981"
         
-        self.lbl_strip_status = tk.Label(self.root, text=status_text, fg=status_color, bg="#0c0a09", font=("Inter", 7, "bold"))
+        self.lbl_strip_status = tk.Label(self.root, text=status_text, fg=status_color, bg="#0c0a09", font=("Inter", 8, "bold"))
         self.lbl_strip_status.pack(side="left", padx=(10, 5))
         
         btn_strip_settings = tk.Button(
@@ -300,7 +290,7 @@ class GLGOverlayUI:
             lbl_w.pack(pady=(80, 10))
         
         lbl_h = tk.Label(
-            welcome_frame, text="READY TO EVALUATE\nHover item in-game and press Alt+O",
+            welcome_frame, text="READY TO EVALUATE\nHover item in-game and press Ctrl+F2",
             fg="#888279", bg="#0c0a09", font=("Inter", 9, "bold"), justify="center"
         )
         lbl_h.pack(pady=10)
@@ -771,7 +761,7 @@ class GLGOverlayUI:
         self.refresh_settings_buttons_ui()
             
         # 3. Hotkey Modifier
-        lbl_hk = tk.Label(self.settings_window, text="Appraisal Hotkey: Alt + ", fg="#a2a1a0", bg="#0c0a09", font=("Inter", 8, "bold"))
+        lbl_hk = tk.Label(self.settings_window, text="Appraisal Hotkey: Ctrl + ", fg="#a2a1a0", bg="#0c0a09", font=("Inter", 8, "bold"))
         lbl_hk.pack(anchor="w", padx=20, pady=(15, 2))
         
         hk_frame = tk.Frame(self.settings_window, bg="#0c0a09")
@@ -855,14 +845,18 @@ class GLGOverlayUI:
     def apply_new_hotkey(self):
         from tkinter import messagebox
         new_key = self.ent_hk.get().strip().upper()
-        if len(new_key) != 1 or not new_key.isalpha():
-            messagebox.showerror("Invalid Hotkey", "Please enter a single alphabetical letter (A-Z) representing the hotkey shortcut.")
+        if new_key == "F2":
+            self.hotkey_char = "F2"
+            new_vk = 0x71
+        elif len(new_key) == 1 and new_key.isalpha():
+            self.hotkey_char = new_key
+            new_vk = ord(self.hotkey_char)
+        else:
+            messagebox.showerror("Invalid Hotkey", "Please enter F2 or a single alphabetical letter (A-Z) representing the hotkey shortcut.")
             return
             
-        self.hotkey_char = new_key
-        new_vk = ord(self.hotkey_char)
         self.app.update_hotkey_registration(new_vk)
-        messagebox.showinfo("Hotkey Registered", f"Appraisal hotkey successfully updated to: Alt + {self.hotkey_char}")
+        messagebox.showinfo("Hotkey Registered", f"Appraisal hotkey successfully updated to: Ctrl + {self.hotkey_char}")
 
     # Move appraisal card window binding coordinates
     def start_move(self, event):
@@ -927,20 +921,7 @@ class GLGOverlayUI:
 
 class GLGOverlayApp:
     def __init__(self):
-        self.api_key = self.load_api_key()
         self.api_enabled = True
-        if not self.api_key:
-            print("[HUD] Warning: Gemini API Key not found. Starting in OFFLINE/LOCAL mode.")
-            self.api_enabled = False
-            self.client = None
-        else:
-            try:
-                self.client = genai.Client(api_key=self.api_key)
-            except Exception as e:
-                print(f"[HUD] Warning: Failed to initialize Gemini Client: {e}. Starting in OFFLINE/LOCAL mode.")
-                self.api_enabled = False
-                self.client = None
-                
         self.trade_client = TradeApiClient(league="Aldur")
         self.hotkey_thread_id = None
         self.ui = GLGOverlayUI(self)
@@ -952,39 +933,27 @@ class GLGOverlayApp:
             # Thread-safe Win32 post thread message
             ctypes.windll.user32.PostThreadMessageW(self.hotkey_thread_id, WM_UPDATE_HOTKEY, new_vk, 0)
 
-    def load_api_key(self):
-        try:
-            # Check next to the running executable first (user config for compiled .exe)
-            exe_dir = os.path.dirname(sys.executable)
-            config_path = os.path.join(exe_dir, "config.json")
-            if not os.path.exists(config_path):
-                config_path = os.path.join(os.path.dirname(__file__), "config.json")
-                
-            if os.path.exists(config_path):
-                with open(config_path, 'r') as f:
-                    cfg = json.load(f)
-                    key = cfg.get("default_api_key") or cfg.get("default_gemini_key")
-                    if key:
-                        return key
-        except Exception:
-            pass
-        return os.environ.get("GEMINI_API_KEY")
-
     def simulate_ctrl_c(self):
         user32 = ctypes.windll.user32
         VK_CONTROL = 0x11
         VK_C = 0x43
         VK_MENU = 0x12  # Menu/Alt key
+        VK_SHIFT = 0x10 # Shift key
         KEYEVENTF_KEYUP = 0x0002
         
-        # Release the physical Alt key if held down to prevent Alt+Ctrl+C lockup in game UIs
+        # 1. Force release physical modifiers programmatically to settle OS key queue states
+        user32.keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, 0)
         user32.keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, 0)
-        time.sleep(0.04)  # Small delay for OS key states to settle
+        user32.keybd_event(VK_SHIFT, 0, KEYEVENTF_KEYUP, 0)
+        time.sleep(0.05)  # Small delay for OS key states to settle
         
+        # 2. Simulate Programmatic Ctrl + C Copy
         user32.keybd_event(VK_CONTROL, 0, 0, 0)
+        time.sleep(0.03)
         user32.keybd_event(VK_C, 0, 0, 0)
         time.sleep(0.06)
         user32.keybd_event(VK_C, 0, KEYEVENTF_KEYUP, 0)
+        time.sleep(0.03)
         user32.keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, 0)
         time.sleep(0.12)
 
@@ -1086,58 +1055,85 @@ class GLGOverlayApp:
         if self.ui.meta_context_var:
             meta_context = self.ui.meta_context_var.get().strip()
 
-        print("[API] Complex Rare item confirmed. Submitting qualitative prompt to Gemini...")
+        print("[API] Complex Rare item confirmed. Submitting qualitative prompt to Supabase Edge Function (appraise-item)...")
         
         prompt = ""
         if meta_context:
             prompt += f"[META-CONTEXT: {meta_context}]\n\n"
             
-        prompt += f"""
-        Appraise this Path of Exile 2 item copied from in-game:
-        {clipboard_text}
-        """
+        prompt += f"Appraise this Path of Exile 2 item copied from in-game:\n{clipboard_text}"
 
         try:
-            response = self.client.models.generate_content(
-                model='gemini-2.5-flash',
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=AppraisalDecision,
-                    system_instruction=APPRAISAL_SYSTEM_INSTRUCTION
-                )
+            import urllib.request
+            
+            url = "https://qqljadcpxsubawmzkecl.supabase.co/functions/v1/appraise-item"
+            
+            # Construct standard request body targeting gemini-2.5-flash
+            payload = {
+                "contents": [{
+                    "parts": [{"text": prompt}]
+                }],
+                "systemInstruction": {
+                    "parts": [{"text": APPRAISAL_SYSTEM_INSTRUCTION}]
+                },
+                "generationConfig": {
+                    "responseMimeType": "application/json"
+                }
+            }
+            
+            req_data = json.dumps(payload).encode('utf-8')
+            req = urllib.request.Request(
+                url,
+                data=req_data,
+                headers={'Content-Type': 'application/json'},
+                method='POST'
             )
             
-            item_data = json.loads(response.text)
-            print(f"[API] Structured routing resolved: strategy='{item_data['strategy_route']}' for archetype='{item_data['target_archetype']}'")
-            
-            # Execute mathematical pricing calculation locally
-            final_price = "10 Chaos Orbs"
-            route = item_data.get("strategy_route", "PSEUDO_STAT")
-            
-            if route == "PSEUDO_STAT":
-                final_price = self.trade_client.appraise_pseudo_stat(
-                    item_data.get("base_type"),
-                    item_data.get("pseudo_groupings", [])
-                )
-            elif route == "CRAFTING_FLOOR":
-                final_price = self.trade_client.appraise_crafting_floor(
-                    item_data.get("crafting_metadata", {})
-                )
-            elif route == "KNN":
-                final_price = self.trade_client.appraise_knn_similarity(
-                    item_data.get("base_type"),
-                    item_data.get("knn_parameters", {})
-                )
+            with urllib.request.urlopen(req, timeout=15) as response:
+                resp_data = response.read().decode('utf-8')
+                res_json = json.loads(resp_data)
                 
-            item_data["estimated_price_string"] = final_price
-            item_data["bot_culling_logs"] = f"Archetype: {item_data['target_archetype']}"
-            
-            # Dispatch successfully completed data to long-running Tkinter queue thread-safely
-            self.ui.gui_queue.put(item_data)
-            
+                # Check for errors in the response
+                if "error" in res_json:
+                    raise Exception(res_json["error"])
+                
+                # Extract structured response from candidate text part
+                candidates = res_json.get("candidates", [])
+                if not candidates:
+                    raise Exception("No appraisal candidates returned from Gemini.")
+                
+                text_part = candidates[0]["content"]["parts"][0]["text"]
+                item_data = json.loads(text_part)
+                
+                print(f"[API] Structured routing resolved: strategy='{item_data['strategy_route']}' for archetype='{item_data['target_archetype']}'")
+                
+                # Execute mathematical pricing calculation locally
+                final_price = "10 Chaos Orbs"
+                route = item_data.get("strategy_route", "PSEUDO_STAT")
+                
+                if route == "PSEUDO_STAT":
+                    final_price = self.trade_client.appraise_pseudo_stat(
+                        item_data.get("base_type"),
+                        item_data.get("pseudo_groupings", [])
+                    )
+                elif route == "CRAFTING_FLOOR":
+                    final_price = self.trade_client.appraise_crafting_floor(
+                        item_data.get("crafting_metadata", {})
+                    )
+                elif route == "KNN":
+                    final_price = self.trade_client.appraise_knn_similarity(
+                        item_data.get("base_type"),
+                        item_data.get("knn_parameters", {})
+                    )
+                    
+                item_data["estimated_price_string"] = final_price
+                item_data["bot_culling_logs"] = f"Archetype: {item_data['target_archetype']}"
+                
+                # Dispatch successfully completed data to long-running Tkinter queue thread-safely
+                self.ui.gui_queue.put(item_data)
+                
         except Exception as err:
-            print("[API] Qualitative structured appraisal failed:", err)
+            print("[API] Supabase/Gemini structured appraisal failed:", err)
             self.ui.gui_queue.put({
                 "action": "set_status",
                 "text": "APPRAISAL ERROR",
@@ -1153,18 +1149,18 @@ def listen_for_hotkey(app):
     app.hotkey_thread_id = ctypes.windll.kernel32.GetCurrentThreadId()
     
     current_vk = HOTKEY_KEY_APPRAISE
-    if not user32.RegisterHotKey(None, HOTKEY_ID_APPRAISE, MOD_ALT, current_vk):
-        print("Warning: Failed to register global hotkey Alt+O.")
+    if not user32.RegisterHotKey(None, HOTKEY_ID_APPRAISE, MOD_CONTROL, current_vk):
+        print("Warning: Failed to register global hotkey Ctrl+F2.")
         app.ui.gui_queue.put({
             "action": "show_warning",
             "title": "Hotkey Conflict",
-            "message": "Failed to register global hotkey Alt+O. It might be in use by another program (e.g., Awakened PoE Trade).\n\nYou can customize the hotkey in the settings."
+            "message": "Failed to register global hotkey Ctrl+F2. It might be in use by another program.\n\nYou can customize the hotkey in the settings."
         })
     else:
         print("==================================================")
         print("[SUCCESS] Standalone Persistent HUD Active!")
         print("--------------------------------------------------")
-        print("[HOTKEY] Press Alt+O over any in-game item to appraise!")
+        print("[HOTKEY] Press Ctrl+F2 over any in-game item to appraise!")
         print("==================================================")
     
     WM_USER = 0x0400
@@ -1181,15 +1177,17 @@ def listen_for_hotkey(app):
                 # Unregister old hotkey
                 user32.UnregisterHotKey(None, HOTKEY_ID_APPRAISE)
                 current_vk = msg.wParam
-                if not user32.RegisterHotKey(None, HOTKEY_ID_APPRAISE, MOD_ALT, current_vk):
-                    print(f"Warning: Failed to register global hotkey Alt+{chr(current_vk)}.")
+                if not user32.RegisterHotKey(None, HOTKEY_ID_APPRAISE, MOD_CONTROL, current_vk):
+                    key_name = chr(current_vk) if current_vk != 0x71 else "F2"
+                    print(f"Warning: Failed to register global hotkey Ctrl+{key_name}.")
                     app.ui.gui_queue.put({
                         "action": "show_warning",
                         "title": "Hotkey Conflict",
-                        "message": f"Failed to register the new hotkey Alt+{chr(current_vk)}. It might be in use by another program."
+                        "message": f"Failed to register the new hotkey Ctrl+{key_name}. It might be in use by another program."
                     })
                 else:
-                    print(f"[HUD] Successfully updated global hotkey to Alt+{chr(current_vk)}")
+                    key_name = chr(current_vk) if current_vk != 0x71 else "F2"
+                    print(f"[HUD] Successfully updated global hotkey to Ctrl+{key_name}")
             user32.TranslateMessage(ctypes.byref(msg))
             user32.DispatchMessageW(ctypes.byref(msg))
     finally:

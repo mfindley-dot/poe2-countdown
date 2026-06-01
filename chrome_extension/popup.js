@@ -11,7 +11,7 @@ let appraisedItem = null;
 let activeMode = "stash"; // "stash" or "appraiser"
 
 // Elements
-const geminiInput = document.getElementById("geminiKey");
+const geminiInput = document.getElementById("geminiKey") || { value: "" };
 const supabaseUrlInput = document.getElementById("supabaseUrl");
 const supabaseAnonKeyInput = document.getElementById("supabaseAnonKey");
 const guildWriteKeyInput = document.getElementById("guildWriteKey");
@@ -910,10 +910,6 @@ btnSync.addEventListener("click", async () => {
   const supabaseAnonKey = supabaseAnonKeyInput.value.trim();
   const guildWriteKey = guildWriteKeyInput.value.trim();
   
-  if (!geminiKey) {
-    log("Error: Gemini API Key required.", "error");
-    return;
-  }
   if (!supabaseUrl || !supabaseAnonKey) {
     log("Error: Supabase URL and Anon Key required.", "error");
     return;
@@ -978,9 +974,9 @@ async function captureAndUpload(stream, geminiKey, supabaseUrl, supabaseAnonKey,
     const base64Data = dataUrl.split(",")[1];
     
     previewCanvas.style.display = "block";
-    log("Running Gemini Multimodal Vision active-tab classification...");
+    log("Running Gemini Multimodal Vision active-tab classification via secure Supabase proxy...");
     
-    const apiUrL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`;
+    const apiUrL = "https://qqljadcpxsubawmzkecl.supabase.co/functions/v1/appraise-item";
     
     const payload = {
       contents: [{
@@ -1657,18 +1653,14 @@ async function appraiseItemText(itemText, autoSync = false) {
     }
     
     // 2. PASSTHROUGH TO GEMINI AI ROUTER LAYER (Required for complex rares)
-    if (!geminiKey) {
-      log("Error: Gemini API Key required for complex rare item appraisal.", "error");
-      return;
-    }
     if (!supabaseUrl || !supabaseAnonKey || !guildWriteKey) {
       log("Error: Supabase URL, Anon Key, and Guild Write Key required.", "error");
       return;
     }
     
-    logBox.innerHTML = `Status: Appraising complex rare item via Gemini AI... ${autoSync ? '(Auto-Syncing)' : ''}`;
+    logBox.innerHTML = `Status: Appraising complex rare item via secure Supabase proxy... ${autoSync ? '(Auto-Syncing)' : ''}`;
     
-    const apiUrL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`;
+    const apiUrL = "https://qqljadcpxsubawmzkecl.supabase.co/functions/v1/appraise-item";
     
     const metaContext = metaContextInput.value.trim();
     let promptText = "";
@@ -2535,11 +2527,6 @@ function runManualAudit() {
 // Visual OCR capture and processing
 async function runCharOcrAudit() {
   const geminiKey = geminiInput.value.trim();
-  if (!geminiKey) {
-    log("Error: Gemini API Key required for Visual OCR Mode.", "error");
-    return;
-  }
-
   logBox.innerHTML = "Status: Initializing display grab for Character Sheet...";
   log("Please ensure your in-game Character Panel (C key) is open on your screen!");
 
@@ -2583,9 +2570,9 @@ async function captureAndOcrCharacter(stream, geminiKey) {
     const base64Data = dataUrl.split(",")[1];
 
     previewCanvas.style.display = "block";
-    log("Running Gemini Vision character sheet OCR analysis...");
+    log("Running Gemini Vision character sheet OCR analysis via secure Supabase proxy...");
 
-    const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`;
+    const apiUrl = "https://qqljadcpxsubawmzkecl.supabase.co/functions/v1/appraise-item";
 
     const payload = {
       contents: [{
