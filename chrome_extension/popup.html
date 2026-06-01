@@ -431,6 +431,18 @@
       <label for="clipboardPaste">PASTED ITEM STATS (CTRL + V):</label>
       <textarea id="clipboardPaste" class="paste-area" placeholder="Hover item in-game, press Ctrl + C, then paste here!"></textarea>
     </div>
+    
+    <!-- Meta-Context & Force Local controls -->
+    <div style="display: flex; align-items: center; margin-bottom: 6px; gap: 6px; cursor: pointer;">
+      <input type="checkbox" id="chkForceLocal" style="width: 13px; height: 13px; cursor: pointer; margin: 0;">
+      <label for="chkForceLocal" style="cursor: pointer; font-size: 0.65rem; color: #ffd700; font-weight: bold;">FORCE LOCAL ONLY (0 TOKENS)</label>
+    </div>
+    
+    <div class="field-group" style="margin-bottom: 8px;">
+      <label for="metaContextInput">ACTIVE META-CONTEXT (FUBGUN PROTOCOL):</label>
+      <input type="text" id="metaContextInput" placeholder="e.g. Fubgun Bow Meta Hype" style="padding: 4px 6px; font-size: 0.68rem;">
+    </div>
+    
     <button class="btn-sync" id="btnAppraise" style="margin-top: 0;">🔍 APPRAISE CLIPBOARD ITEM</button>
   </div>
 
@@ -447,6 +459,16 @@
     <div class="appraisal-mods" id="appMods">
       <!-- explicit stats -->
     </div>
+    
+    <!-- 🚦 Trust Index Badge and Reason -->
+    <div style="margin-top: 6px; text-align: center; font-size: 0.65rem; display: flex; align-items: center; justify-content: center; gap: 5px; background: rgba(0,0,0,0.4); padding: 4px; border: 1px solid rgba(197, 168, 128, 0.15); border-radius: 3px;">
+      <span id="appConfidenceLED" style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #10b981;"></span>
+      <span id="appConfidenceLabel" style="font-weight: bold; color: #cbd5e1;">TRUST INDEX: 100%</span>
+    </div>
+    <div id="appConfidenceReason" style="font-size: 0.58rem; color: #888279; text-align: center; font-style: italic; margin-top: 3px; line-height: 1.35; padding: 0 4px;">
+      Local triage fast-path verification.
+    </div>
+    
     <div class="appraisal-price-tag">
       <span class="appraisal-price-val" id="appPrice">35 Chaos Orbs</span>
       <span class="appraisal-culling-logs" id="appCullingLogs">Pricing model baseline: 1 Divine = 150 Chaos.</span>

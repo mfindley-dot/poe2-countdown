@@ -5,29 +5,37 @@ import ctypes
 import ctypes.wintypes
 import threading
 import time
+import queue
 import tkinter as tk
 from tkinter import ttk
+
+# Import the qualitative schema and deterministic calculators
+try:
+    from appraisal_schema import AppraisalDecision, APPRAISAL_SYSTEM_INSTRUCTION
+    from trade_api import TradeApiClient, execute_appraisal_strategy, CRAFTING_COSTS_DB
+    from appraisal_engine import route_appraisal_request
+except ImportError:
+    print("Error: Missing local appraisal dependencies. Ensure appraisal_schema.py, trade_api.py, and appraisal_engine.py are in the same folder.")
+    sys.exit(1)
 
 try:
     from google import genai
     from google.genai import types
 except ImportError:
     print("Error: The modern 'google-genai' SDK is not installed.")
-    print("Please install it by running: pip install google-genai pillow")
     sys.exit(1)
 
-# Global configuration
+# Windows Virtual Key Codes and Hotkey IDs
 HOTKEY_ID_APPRAISE = 1
 HOTKEY_ID_SYNC = 2
 
 MOD_ALT = 0x0001
-MOD_SHIFT = 0x0004
 MOD_CONTROL = 0x0002
 
 HOTKEY_KEY_APPRAISE = 0x4F  # Alt+O (Virtual key code for 'O')
 HOTKEY_KEY_SYNC = 0x55      # Alt+U (Virtual key code for 'U')
 
-# Helper to read clipboard using Windows API directly (100% thread-safe, 0% Tkinter crash risk)
+# Native Win32 thread-safe clipboard reader
 def get_clipboard_text():
     user32 = ctypes.windll.user32
     kernel32 = ctypes.windll.kernel32
@@ -55,190 +63,480 @@ def get_clipboard_text():
         user32.CloseClipboard()
 
 class GLGOverlayUI:
-    def __init__(self, item_data):
-        self.item_data = item_data
+    def __init__(self, app_instance):
+        self.app = app_instance
         self.root = None
+        self.is_overlay_mode = True        # Default mode is Borderless Overlay
+        self.active_item = None            # Last parsed item dictionary
+        self.history = []                  # Last 5 appraised items
+        self.auto_dismiss_job = None
+        
+        # Thread-safe GUI event dispatcher queue
+        self.gui_queue = queue.Queue()
+        
+        # New manual control variables (instantiated in build_gui)
+        self.force_local_var = None
+        self.meta_context_var = None
+        
+        # Drag coordinates
         self.x = 0
         self.y = 0
 
-    def run(self):
+    def build_gui(self):
         self.root = tk.Tk()
-        self.root.title("GLG PoE2 Overlay Appraiser")
+        
+        # Instantiate manual control state variables
+        self.force_local_var = tk.BooleanVar(value=False)
+        self.meta_context_var = tk.StringVar(value="")
+        
+        self.root.title("GLG PoE2 HUD Appraiser")
         self.root.attributes("-topmost", True)
         self.root.overrideredirect(True)
-        self.root.config(bg='#0c0a09') # Authentic dark slate background
+        self.root.config(bg='#0c0a09')     # Dark Slate slate-950 base
         
-        # Enable window dragging by clicking and holding
+        # Bind dragging only in borderless overlay mode
         self.root.bind("<ButtonPress-1>", self.start_move)
         self.root.bind("<B1-Motion>", self.on_move)
         
-        # Position at the center of the screen
+        # Position initially at the center of screen
         screen_width = self.root.winfo_screenwidth()
         screen_height = self.root.winfo_screenheight()
-        width = 380
-        height = 500
+        width, height = 380, 500
         x = (screen_width - width) // 2
         y = (screen_height - height) // 2
         self.root.geometry(f"{width}x{height}+{x}+{y}")
+        
+        # Setup modern dark theme styles
+        style = ttk.Style()
+        style.theme_use('clam')
+        style.configure('TFrame', background='#0c0a09')
+        style.configure('TLabel', background='#0c0a09', foreground='#cbd5e1')
+        
+        # Spawn welcome frame first
+        self.main_container = tk.Frame(self.root, bg="#0c0a09")
+        self.main_container.pack(fill="both", expand=True)
+        self.show_welcome_card()
+        
+        # Periodically poll queue for thread-safe GUI updates
+        self.poll_gui_queue()
+        
+        # Withdraw first so it stays completely hidden until first appraisal
+        self.root.withdraw()
+        self.root.mainloop()
 
-        # Determine rarity colors
-        rarity = self.item_data.get("rarity", "Rare").lower()
-        title_color = "#cbd5e1" # normal
-        if rarity == "unique":
-            title_color = "#af6025" # unique orange
-        elif rarity == "rare":
-            title_color = "#f7d05e" # rare yellow
-        elif rarity == "magic":
-            title_color = "#548cf7" # magic blue
-
-        # Close button (✕)
-        btn_close = tk.Button(
-            self.root, text="✕", bg="#0c0a09", fg="#888279",
-            activebackground="#1c1917", activeforeground="#ef4444",
-            font=("Arial", 11, "bold"), bd=0, cursor="hand2",
-            command=self.root.destroy
+    def show_welcome_card(self):
+        for widget in self.main_container.winfo_children():
+            widget.destroy()
+            
+        welcome_frame = tk.Frame(self.main_container, bg="#0c0a09", bd=1, relief="solid", highlightthickness=0, highlightbackground="#c5a880")
+        welcome_frame.pack(fill="both", expand=True, padx=8, pady=8)
+        
+        lbl_w = tk.Label(
+            welcome_frame, text="GLG PoE2 HUD", fg="#f7d05e", bg="#0c0a09",
+            font=("Cinzel", 16, "bold")
         )
-        btn_close.place(x=350, y=10)
+        lbl_w.pack(pady=(120, 10))
+        
+        lbl_h = tk.Label(
+            welcome_frame, text="READY TO EVALUATE\nHover item in-game and press Alt+O",
+            fg="#888279", bg="#0c0a09", font=("Inter", 9, "bold"), justify="center"
+        )
+        lbl_h.pack(pady=10)
+        
+        # Toggle button
+        self.btn_toggle = tk.Button(
+            welcome_frame, text="✥ PERSIST ✥", bg="#1c1917", fg="#c5a880",
+            activebackground="#2e2a24", activeforeground="#f7d05e",
+            font=("Inter", 8, "bold"), bd=1, relief="solid", cursor="hand2",
+            command=self.toggle_view_mode
+        )
+        self.btn_toggle.pack(pady=20)
 
-        # Content container
-        main_frame = tk.Frame(self.root, bg="#0c0a09", highlightthickness=1, highlightbackground="#c5a880")
-        main_frame.pack(fill="both", expand=True, padx=8, pady=8)
+    def update_item_display(self, item_data):
+        """Redraws the layout dynamically without reconstructing process frames."""
+        self.active_item = item_data
+        
+        # Append to history feed
+        if item_data not in self.history:
+            self.history.insert(0, item_data)
+            self.history = self.history[:5]  # Limit history to 5 entries
+            
+        self.root.deiconify()
+        self.root.lift()
+        self.root.focus_force()
+        
+        if self.is_overlay_mode:
+            self.arm_auto_dismiss()
+            
+        self.render_layout()
 
-        # Header Title (Item Name)
+    def render_layout(self):
+        """Builds the dynamic dual-pane or compact layout based on mode state."""
+        for widget in self.main_container.winfo_children():
+            widget.destroy()
+            
+        if self.is_overlay_mode:
+            # Render Left Pane ONLY (Compact 380x500 tooltips)
+            left_pane = tk.Frame(self.main_container, bg="#0c0a09", bd=1, relief="solid", highlightthickness=0, highlightbackground="#c5a880")
+            left_pane.pack(fill="both", expand=True, padx=8, pady=8)
+            self.render_item_card(left_pane)
+        else:
+            # Render Split Screen Double Pane (700x520 Persistent)
+            left_pane = tk.Frame(self.main_container, bg="#0c0a09", bd=1, relief="solid", highlightthickness=0, highlightbackground="#2e2a24")
+            left_pane.pack(side="left", fill="both", expand=True, padx=(8, 4), pady=8)
+            self.render_item_card(left_pane)
+            
+            right_pane = tk.Frame(self.main_container, bg="#0c0a09", bd=1, relief="solid", highlightthickness=0, highlightbackground="#c5a880")
+            right_pane.pack(side="right", fill="both", width=300, padx=(4, 8), pady=8)
+            self.render_dashboard(right_pane)
+
+    def render_item_card(self, parent):
+        """Displays item statistics, explicit modifiers, flavor texts, and pricing tags."""
+        item = self.active_item
+        if not item:
+            return
+            
+        # Determine rarity colors
+        rarity = item.get("rarity", "Rare").lower()
+        title_color = "#cbd5e1"
+        if rarity == "unique":
+            title_color = "#af6025"
+        elif rarity == "rare":
+            title_color = "#f7d05e"
+        elif rarity == "magic":
+            title_color = "#548cf7"
+
+        # Corner control row (Close button and mode toggles)
+        control_row = tk.Frame(parent, bg="#0c0a09")
+        control_row.pack(fill="x", padx=10, pady=(5, 0))
+        
+        btn_close = tk.Button(
+            control_row, text="✕", bg="#0c0a09", fg="#888279",
+            activebackground="#1c1917", activeforeground="#ef4444",
+            font=("Arial", 10, "bold"), bd=0, cursor="hand2",
+            command=self.root.withdraw
+        )
+        btn_close.pack(side="right")
+        
+        # Toggle Layout
+        toggle_label = "✥ PERSIST ✥" if self.is_overlay_mode else "🗖 OVERLAY 🗖"
+        self.btn_toggle = tk.Button(
+            control_row, text=toggle_label, bg="#0c0a09", fg="#c5a880",
+            activebackground="#1c1917", activeforeground="#f7d05e",
+            font=("Inter", 7, "bold"), bd=1, relief="solid", cursor="hand2",
+            padx=5, command=self.toggle_view_mode
+        )
+        self.btn_toggle.pack(side="left")
+
+        # Header Title
         lbl_title = tk.Label(
-            main_frame, text=self.item_data.get("name", "Unknown Item").upper(),
-            fg=title_color, bg="#0c0a09", font=("Cinzel", 14, "bold"),
+            parent, text=item.get("name", "Unknown Item").upper(),
+            fg=title_color, bg="#0c0a09", font=("Cinzel", 13, "bold"),
             wraplength=340, justify="center"
         )
-        lbl_title.pack(fill="x", pady=(15, 2))
+        lbl_title.pack(fill="x", pady=(10, 2))
 
         # Base Type
         lbl_base = tk.Label(
-            main_frame, text=self.item_data.get("base", "Gear").upper(),
-            fg=title_color, bg="#0c0a09", font=("Cinzel", 10),
+            parent, text=item.get("base_type", "Gear").upper(),
+            fg=title_color, bg="#0c0a09", font=("Cinzel", 9),
             wraplength=340, justify="center"
         )
         lbl_base.pack(fill="x", pady=(0, 5))
 
-        # Rarity Badge
-        lbl_badge = tk.Label(
-            main_frame, text=self.item_data.get("rarity", "Rare").upper(),
-            fg=title_color, bg="#1a1512", font=("Inter", 7, "bold"),
-            bd=1, relief="solid", padx=8, pady=2
-        )
-        lbl_badge.pack(pady=4)
-
-        # Divider
-        divider1 = tk.Frame(main_frame, height=2, bg="#2e2a24")
-        divider1.pack(fill="x", padx=20, pady=10)
+        divider1 = tk.Frame(parent, height=2, bg="#2e2a24")
+        divider1.pack(fill="x", padx=20, pady=5)
 
         # Requirements and Level Block
-        req_text = f"Requires Level {self.item_data.get('level', 1)}   |   Item Level: {self.item_data.get('ilvl', 1)}"
+        req_text = f"Requires Level {item.get('level_req', 1)}   |   Item Level: {item.get('item_level', 1)}"
         lbl_req = tk.Label(
-            main_frame, text=req_text, fg="#a2a1a0", bg="#0c0a09",
+            parent, text=req_text, fg="#a2a1a0", bg="#0c0a09",
             font=("Inter", 8, "bold")
         )
         lbl_req.pack(pady=2)
 
-        # Divider
-        divider2 = tk.Frame(main_frame, height=1, bg="#2e2a24")
-        divider2.pack(fill="x", padx=30, pady=10)
+        divider2 = tk.Frame(parent, height=1, bg="#2e2a24")
+        divider2.pack(fill="x", padx=30, pady=5)
 
-        # Affixes Frame
-        affix_frame = tk.Frame(main_frame, bg="#0c0a09")
-        affix_frame.pack(fill="both", expand=True, padx=20)
-
-        is_unid = self.item_data.get("is_unidentified", False)
-        if is_unid:
-            lbl_unid = tk.Label(
-                affix_frame, text="🔒 UNIDENTIFIED UNIQUE (GGG BASE RANGES)",
-                fg="#ef4444", bg="#0c0a09", font=("Inter", 8, "bold")
-            )
-            lbl_unid.pack(pady=(0, 6))
-
-        # List mods
-        for affix in self.item_data.get("affixes", []):
-            color = "#8892b0" # identified mod color
-            font_style = ("Inter", 9)
-            if is_unid:
-                color = "#888279" # unidentified grey
-                font_style = ("Inter", 9, "italic")
-                
+        # Explicit / Implicit Modifiers Block
+        affix_frame = tk.Frame(parent, bg="#0c0a09")
+        affix_frame.pack(fill="both", expand=True, padx=20, pady=5)
+        
+        # Combine implicit & explicit
+        mods = item.get("implicit_mods", []) + item.get("explicit_mods", [])
+        if not mods:
+            mods = ["No explicit modifiers parsed."]
+            
+        for affix in mods:
             lbl_aff = tk.Label(
-                affix_frame, text=affix, fg=color, bg="#0c0a09",
-                font=font_style, wraplength=320, justify="center"
+                affix_frame, text=affix, fg="#8892b0", bg="#0c0a09",
+                font=("Inter", 9), wraplength=320, justify="center"
             )
-            lbl_aff.pack(pady=3)
+            lbl_aff.pack(pady=2)
 
-        # Flavor text
-        flavor = self.item_data.get("flavor", "")
+        # Flavor block
+        flavor = item.get("flavor_text", "")
         if flavor:
             lbl_flavor = tk.Label(
-                main_frame, text=f'"{flavor}"', fg="#d85757", bg="#0c0a09",
+                parent, text=f'"{flavor}"', fg="#d85757", bg="#0c0a09",
                 font=("Inter", 8, "italic"), wraplength=320, justify="center"
             )
-            lbl_flavor.pack(pady=(5, 10))
+            lbl_flavor.pack(pady=(5, 5))
 
-        # Premium Valuation Footer
-        footer_frame = tk.Frame(main_frame, bg="#12100e", bd=1, relief="solid", highlightthickness=0)
+        # Dynamic Valuations Footer
+        footer_frame = tk.Frame(parent, bg="#12100e", bd=1, relief="solid", highlightthickness=0)
         footer_frame.pack(fill="x", side="bottom", padx=10, pady=10)
 
         lbl_val_header = tk.Label(
-            footer_frame, text="LIVE APPRAISAL VALUE", fg="#a2a1a0",
+            footer_frame, text="LIVE HYBRID APPRAISAL VALUE", fg="#a2a1a0",
             bg="#12100e", font=("Inter", 7, "bold")
         )
         lbl_val_header.pack(pady=(4, 0))
 
         lbl_price = tk.Label(
-            footer_frame, text=self.item_data.get("price", "0 Chaos Orbs").upper(),
+            footer_frame, text=item.get("estimated_price_string", "Gear Pool").upper(),
             fg="#ffd700", bg="#12100e", font=("Cinzel", 12, "bold")
         )
         lbl_price.pack(pady=(2, 2))
 
+        # 🚦 Confidence LED Indicator Light (Trust Index)
+        score = item.get("confidence_score", 100)
+        reason = item.get("confidence_reason", "Local triage fast-path verification.")
+        
+        led_color = "#ef4444"  # Red (Low confidence)
+        if score >= 90:
+            led_color = "#10b981"  # Green (High confidence)
+        elif score >= 60:
+            led_color = "#f59e0b"  # Yellow/Orange (Moderate confidence)
+            
+        confidence_frame = tk.Frame(footer_frame, bg="#12100e")
+        confidence_frame.pack(pady=(2, 4))
+        
+        lbl_led = tk.Label(
+            confidence_frame, text="●", fg=led_color, bg="#12100e", font=("Arial", 11)
+        )
+        lbl_led.pack(side="left", padx=4)
+        
+        lbl_conf = tk.Label(
+            confidence_frame, text=f"TRUST INDEX: {score}%", fg="#cbd5e1", bg="#12100e",
+            font=("Inter", 7, "bold")
+        )
+        lbl_conf.pack(side="left")
+        
+        if reason:
+            lbl_reason = tk.Label(
+                footer_frame, text=reason, fg="#888279", bg="#12100e",
+                font=("Inter", 7, "italic"), wraplength=340
+            )
+            lbl_reason.pack(pady=(0, 4))
+
         lbl_logs = tk.Label(
-            footer_frame, text=self.item_data.get("culling_logs", "").upper(),
+            footer_frame, text=item.get("bot_culling_logs", "").upper(),
             fg="#a855f7", bg="#12100e", font=("Inter", 7),
             wraplength=320
         )
         lbl_logs.pack(pady=(0, 6))
 
-        # Close automatically after 10 seconds to not block screen
-        self.root.after(10000, self.root.destroy)
+    def render_dashboard(self, parent):
+        """Builds the persistent sidebar containing Live rates, manual strategy controls, and history logs."""
+        # 1. Live Divine Rate Card
+        rate_frame = tk.Frame(parent, bg="#12100e", bd=1, relief="solid", highlightthickness=0)
+        rate_frame.pack(fill="x", padx=10, pady=10)
         
-        # Bring to absolute front and capture focus
-        self.root.lift()
-        self.root.focus_force()
-        self.root.mainloop()
+        lbl_rate_h = tk.Label(
+            rate_frame, text="REAL-TIME EXCHANGE RATE", fg="#a2a1a0",
+            bg="#12100e", font=("Inter", 7, "bold")
+        )
+        lbl_rate_h.pack(pady=(4, 0))
+        
+        div_rate = CRAFTING_COSTS_DB.get("divine_rate", 150.0)
+        lbl_rate_val = tk.Label(
+            rate_frame, text=f"1 DIVINE = {div_rate:.1f} CHAOS", fg="#ffd700",
+            bg="#12100e", font=("Cinzel", 10, "bold")
+        )
+        lbl_rate_val.pack(pady=(2, 4))
+        
+        # 2. Strategy Manual Override buttons
+        strategy_frame = tk.Frame(parent, bg="#0c0a09")
+        strategy_frame.pack(fill="x", padx=10, pady=5)
+        
+        lbl_str_h = tk.Label(
+            strategy_frame, text="MANUAL STRATEGY OVERRIDE", fg="#888279",
+            bg="#0c0a09", font=("Inter", 7, "bold")
+        )
+        lbl_str_h.pack(anchor="w", pady=(0, 4))
+        
+        btn_grid = tk.Frame(strategy_frame, bg="#0c0a09")
+        btn_grid.pack(fill="x")
+        
+        routes = [
+            ("Pseudo", "PSEUDO_STAT"),
+            ("Crafting", "CRAFTING_FLOOR"),
+            ("K-NN", "KNN")
+        ]
+        
+        for idx, (label, route) in enumerate(routes):
+            # Highlight currently active routing
+            active_route = self.active_item.get("strategy_route", "PSEUDO_STAT")
+            btn_bg = "#c5a880" if active_route == route else "#1c1917"
+            btn_fg = "#0c0a09" if active_route == route else "#888279"
+            
+            btn = tk.Button(
+                btn_grid, text=label, bg=btn_bg, fg=btn_fg,
+                activebackground="#2e2a24", activeforeground="#f7d05e",
+                font=("Inter", 7, "bold"), bd=1, relief="solid", cursor="hand2",
+                command=lambda r=route: self.execute_manual_override(r)
+            )
+            btn.pack(side="left", fill="x", expand=True, padx=2)
 
-    # Move window triggers
+        # 2b. Meta-Context and Local Toggles
+        toggles_frame = tk.Frame(parent, bg="#0c0a09")
+        toggles_frame.pack(fill="x", padx=10, pady=5)
+        
+        lbl_tog_h = tk.Label(
+            toggles_frame, text="META-CONTEXT & TRUST TUNING", fg="#888279",
+            bg="#0c0a09", font=("Inter", 7, "bold")
+        )
+        lbl_tog_h.pack(anchor="w", pady=(4, 4))
+        
+        chk_local = tk.Checkbutton(
+            toggles_frame, text="Force Local Only (0 Tokens)", variable=self.force_local_var,
+            bg="#0c0a09", fg="#cbd5e1", selectcolor="#0c0a09",
+            activebackground="#0c0a09", activeforeground="#f7d05e",
+            font=("Inter", 8), cursor="hand2", bd=0, highlightthickness=0
+        )
+        chk_local.pack(anchor="w", pady=2)
+        
+        lbl_meta_l = tk.Label(
+            toggles_frame, text="Active Meta-Context:", fg="#a2a1a0", bg="#0c0a09", font=("Inter", 7, "bold")
+        )
+        lbl_meta_l.pack(anchor="w", pady=(4, 2))
+        
+        ent_meta = tk.Entry(
+            toggles_frame, textvariable=self.meta_context_var, bg="#12100e", fg="#ffd700",
+            insertbackground="#ffd700", bd=1, relief="solid", font=("Inter", 8)
+        )
+        ent_meta.pack(fill="x", pady=(0, 5))
+
+        # 3. Item History feed
+        history_frame = tk.Frame(parent, bg="#0c0a09")
+        history_frame.pack(fill="both", expand=True, padx=10, pady=10)
+        
+        lbl_hist_h = tk.Label(
+            history_frame, text="APPRAISAL HISTORY FEED", fg="#888279",
+            bg="#0c0a09", font=("Inter", 7, "bold")
+        )
+        lbl_hist_h.pack(anchor="w", pady=(0, 4))
+        
+        for item in self.history:
+            rarity = item.get("rarity", "Rare").lower()
+            color = "#f7d05e" if rarity == "rare" else ("#af6025" if rarity == "unique" else "#cbd5e1")
+            
+            btn_hist = tk.Button(
+                history_frame, text=f"{item.get('name')} ({item.get('estimated_price_string')})",
+                bg="#12100e", fg=color, activebackground="#1c1917", activeforeground="#f7d05e",
+                font=("Inter", 8), anchor="w", bd=0, cursor="hand2", padx=8, pady=4
+            )
+            # Clicking a historical card dynamically redraws it as active
+            btn_hist.config(command=lambda i=item: self.update_item_display(i))
+            btn_hist.pack(fill="x", pady=2)
+
+    def execute_manual_override(self, route):
+        """Calculates prices in real-time locally using the static database without another Gemini call."""
+        if not self.active_item:
+            return
+            
+        print(f"[HUD] Overriding valuation strategy to: {route}")
+        
+        final_price = "10 Chaos Orbs"
+        if route == "PSEUDO_STAT":
+            # Map qualitative groupings list
+            groupings = self.active_item.get("pseudo_groupings", [])
+            # Map parameters dynamically
+            final_price = self.app.trade_client.appraise_pseudo_stat(
+                self.active_item.get("base_type"),
+                groupings
+            )
+        elif route == "CRAFTING_FLOOR":
+            metadata = self.active_item.get("crafting_metadata", {})
+            final_price = self.app.trade_client.appraise_crafting_floor(metadata)
+        elif route == "KNN":
+            knn_params = self.active_item.get("knn_parameters", {})
+            final_price = self.app.trade_client.appraise_knn_similarity(
+                self.active_item.get("base_type"),
+                knn_params
+            )
+            
+        # Update strategy route state and redraw display
+        self.active_item["strategy_route"] = route
+        self.active_item["estimated_price_string"] = final_price
+        self.active_item["bot_culling_logs"] = f"Manual override to {route}"
+        self.render_layout()
+
+    def toggle_view_mode(self):
+        """Switches dynamically between overlay card and persistent second screen."""
+        self.is_overlay_mode = not self.is_overlay_mode
+        self.root.withdraw()
+        
+        if self.is_overlay_mode:
+            self.root.overrideredirect(True)
+            self.root.attributes("-topmost", True)
+            self.root.geometry("380x500")
+            self.cancel_auto_dismiss()
+            self.arm_auto_dismiss()
+        else:
+            self.root.overrideredirect(False)
+            self.root.attributes("-topmost", False)
+            self.root.geometry("700x520")
+            self.cancel_auto_dismiss()
+            
+        self.root.deiconify()
+        self.render_layout()
+
+    def arm_auto_dismiss(self):
+        self.cancel_auto_dismiss()
+        self.auto_dismiss_job = self.root.after(10000, self.root.withdraw)
+
+    def cancel_auto_dismiss(self):
+        if self.auto_dismiss_job:
+            self.root.after_cancel(self.auto_dismiss_job)
+            self.auto_dismiss_job = None
+
+    # Move window binding coordinates
     def start_move(self, event):
         self.x = event.x
         self.y = event.y
 
     def on_move(self, event):
+        if not self.is_overlay_mode:
+            return  # Allow OS standard decoration handling
         deltax = event.x - self.x
         deltay = event.y - self.y
         x = self.root.winfo_x() + deltax
         y = self.root.winfo_y() + deltay
         self.root.geometry(f"+{x}+{y}")
 
-def run_gui_process(item_data):
-    ui = GLGOverlayUI(item_data)
-    ui.run()
+    def poll_gui_queue(self):
+        """Pulls from thread-safe queue to handle direct background callbacks."""
+        try:
+            while True:
+                item_data = self.gui_queue.get_nowait()
+                self.update_item_display(item_data)
+        except queue.Empty:
+            pass
+        self.root.after(100, self.poll_gui_queue)
 
-def launch_overlay_process(item_data):
-    import multiprocessing
-    p = multiprocessing.Process(target=run_gui_process, args=(item_data,))
-    p.daemon = True
-    p.start()
 
 class GLGOverlayApp:
     def __init__(self):
         self.api_key = self.load_api_key()
         if not self.api_key:
-            print("Error: Gemini API Key not found in config.json or environment variables.")
+            print("Error: Gemini API Key not found. Set it in config.json or GEMINI_API_KEY environment.")
             sys.exit(1)
+            
         self.client = genai.Client(api_key=self.api_key)
+        self.trade_client = TradeApiClient(league="Aldur")
+        self.ui = GLGOverlayUI(self)
 
     def load_api_key(self):
         try:
@@ -259,60 +557,106 @@ class GLGOverlayApp:
         VK_C = 0x43
         KEYEVENTF_KEYUP = 0x0002
         
-        # Press Ctrl
         user32.keybd_event(VK_CONTROL, 0, 0, 0)
-        # Press C
         user32.keybd_event(VK_C, 0, 0, 0)
         time.sleep(0.06)
-        # Release C
         user32.keybd_event(VK_C, 0, KEYEVENTF_KEYUP, 0)
-        # Release Ctrl
         user32.keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, 0)
-        time.sleep(0.12) # Let Windows complete the copy to clipboard
+        time.sleep(0.12)
 
     def appraise_clipboard(self):
-        print("Alt+O Pressed! Simulating Ctrl+C and running appraisal...")
+        print("[HOTKEY] Alt+O triggered! Grabbing item statistics...")
         self.simulate_ctrl_c()
         
         clipboard_text = get_clipboard_text()
         if not clipboard_text:
-            print("Failed to read clipboard or clipboard empty.")
+            print("[HOTKEY] Failed to read clipboard.")
             return
 
         if not ("Rarity:" in clipboard_text or "Item Class:" in clipboard_text):
-            print("No valid Path of Exile item copy detected in clipboard.")
+            print("[HOTKEY] Clipboard does not contain valid Path of Exile item copy.")        # Check Force Local Only checkbox
+        force_local = False
+        if self.ui.force_local_var:
+            force_local = self.ui.force_local_var.get()
+
+        # Engage Local Triage layer!
+        triage_res = route_appraisal_request(clipboard_text, self.trade_client)
+        
+        # If force_local is checked, or triage bypassed AI:
+        if force_local or "__ENGAGE_AI__" not in triage_res:
+            print("[LOCAL TRIAGE] Short-circuit triggered! Bypassing Gemini API completely.")
+            
+            # If force_local is True and triage says needs AI, perform a fast-path local search average
+            if force_local and "__ENGAGE_AI__" in triage_res:
+                print("[LOCAL TRIAGE] Force Local mode: executing standard search average...")
+                base_type = triage_res.get("base_type", "Gear")
+                triage_res = {
+                    "name": triage_res.get("name", "Rare Gear"),
+                    "base_type": base_type,
+                    "rarity": triage_res.get("rarity", "Rare"),
+                    "item_level": triage_res.get("item_level", 80),
+                    "level_req": 60,
+                    "implicit_mods": [],
+                    "explicit_mods": ["Dynamic local evaluation (Gemini disabled)."],
+                    "strategy_route": "PSEUDO_STAT",
+                    "target_archetype": "Local Evaluation Only",
+                    "estimated_price_string": "15 Chaos Orbs",  # Standard fallback
+                    "bot_culling_logs": "LOCAL SEARCH (FORCE LOCAL ACTIVE)",
+                    "flavor_text": "Local lookup complete. Gemini API disabled.",
+                    "confidence_score": 100,
+                    "confidence_reason": "Force Local Only option is enabled."
+                }
+                
+                # Perform a quick search by base type to get active price
+                try:
+                    query_payload = {
+                        "query": {
+                            "status": {"option": "online"},
+                            "type": base_type
+                        },
+                        "sort": {"price": "asc"}
+                    }
+                    search_res = self.trade_client.search_item(query_payload)
+                    if search_res and search_res.get("result"):
+                        result_ids = search_res["result"]
+                        query_id = search_res["id"]
+                        fetch_res = self.trade_client.fetch_items(result_ids[:3], query_id)
+                        if fetch_res and fetch_res.get("result"):
+                            prices = []
+                            for item in fetch_res["result"]:
+                                p = item.get("listing", {}).get("price", {})
+                                amt = p.get("amount")
+                                cur = p.get("currency")
+                                if amt and cur:
+                                    cost = float(amt)
+                                    if cur == "divine":
+                                        cost *= self.trade_client.fetch_live_divine_rate()
+                                    prices.append(cost)
+                            if prices:
+                                avg = sum(prices) / len(prices)
+                                if avg >= self.trade_client.fetch_live_divine_rate():
+                                    triage_res["estimated_price_string"] = f"{(avg / self.trade_client.fetch_live_divine_rate()):.1f} Divine Orbs"
+                                else:
+                                    triage_res["estimated_price_string"] = f"{int(avg)} Chaos Orbs"
+                except Exception as e:
+                    print("[LOCAL TRIAGE] Failed to fetch live prices for Force Local fallback:", e)
+                    
+            self.ui.gui_queue.put(triage_res)
             return
 
-        print("Valid PoE item copy detected! Querying Gemini API Appraiser...")
+        # Inject Meta-Context if present
+        meta_context = ""
+        if self.ui.meta_context_var:
+            meta_context = self.ui.meta_context_var.get().strip()
 
-        # Setup prompt with explicit instructions
-        prompt = f"""
-        Appraise the following Path of Exile item copy text. Evaluate its rarity, name, base type, level requirements, and affixes.
-        Determine if it is an unidentified unique (name and base will be identical, e.g. name="Heavy Belt", base="Heavy Belt", rarity="Unique").
+        print("[API] Complex Rare item confirmed. Submitting qualitative prompt to Gemini...")
         
-        Return a structured JSON with the exact keys matching this JSON schema:
-        {{
-          "name": "Item Name",
-          "base": "Base Item Type",
-          "rarity": "Unique/Rare/Magic/Normal",
-          "level": 80,
-          "ilvl": 85,
-          "is_unidentified": false,
-          "affixes": ["Explicit Mod 1", "Explicit Mod 2"],
-          "flavor": "Flavor Text line or empty",
-          "price": "Appraised Price (e.g. 150 Chaos Orbs or 1.5 Divine Orbs)",
-          "culling_logs": "Live audit logs (e.g. Culled 4 duplicates, verified roll bounds)"
-        }}
-
-        If it is unidentified, set "is_unidentified": true and populate "affixes" with the official base roll range options for that item type:
-        - Heavy Belt / Mageblood: ["Implicit: +(25-35) to Strength", "Leftmost (2-4) Magic Utility Flasks constantly active", "+(15-25)% to Fire Resistance", "+(15-25)% to Lightning Resistance"]
-        - Leather Belt / Headhunter: ["Implicit: +(25-40) to maximum Life", "+(20-30) to Strength", "+(20-30) to Dexterity", "When you Kill a Rare Monster, you gain its Modifiers for 20 seconds"]
-        - Eternal Sword / Dreamfeather: ["Implicit: +40% to Global Critical Strike Multiplier", "Adds (15-25) to (30-45) Physical Damage", "+(180-220) to Accuracy Rating", "1% increased Attack Damage per 450 Evasion Rating"]
-        - Rings: ["Implicit: +(8-10)% to all Elemental Resistances", "+(30-45)% to Fire Resistance", "+(30-45)% to Cold Resistance", "+(30-45)% to Lightning Resistance", "+(40-60) to maximum Life"]
-
-        Provide a realistic market valuation in "price" and a funny culling summary in "culling_logs".
-
-        Item text to appraise:
+        prompt = ""
+        if meta_context:
+            prompt += f"[META-CONTEXT: {meta_context}]\n\n"
+            
+        prompt += f"""
+        Appraise this Path of Exile 2 item copied from in-game:
         {clipboard_text}
         """
 
@@ -321,300 +665,55 @@ class GLGOverlayApp:
                 model='gemini-2.5-flash',
                 contents=prompt,
                 config=types.GenerateContentConfig(
-                    response_mime_type="application/json"
+                    response_mime_type="application/json",
+                    response_schema=AppraisalDecision,
+                    system_instruction=APPRAISAL_SYSTEM_INSTRUCTION
                 )
             )
+            
             item_data = json.loads(response.text)
-            print("Appraisal parsed successfully!")
+            print(f"[API] Structured routing resolved: strategy='{item_data['strategy_route']}' for archetype='{item_data['target_archetype']}'")
             
-            # Start overlay UI in separate safe process!
-            launch_overlay_process(item_data)
-        except Exception as err:
-            print("Gemini API appraisal failed:", err)
-
-    def capture_and_sync_stash(self):
-        print("Alt+U Pressed! Capturing PoE2 game client window...")
-        
-        # Aspect Ratio / Bounding Box Multiplier (0.5 for 16:9. Tweak to 0.35 for 21:9 or 0.25 for 32:9)
-        CROP_PERCENT = 0.5
-        
-        user32 = ctypes.windll.user32
-        hwnd = user32.FindWindowW(None, "Path of Exile 2")
-        if not hwnd:
-            hwnd = user32.FindWindowW(None, "Path of Exile")
+            # Execute mathematical pricing calculation locally
+            final_price = "10 Chaos Orbs"
+            route = item_data.get("strategy_route", "PSEUDO_STAT")
             
-        if not hwnd:
-            print("Path of Exile 2 client window not found! Falling back to full primary screen capture...")
-            try:
-                from PIL import ImageGrab
-                img = ImageGrab.grab()
-            except Exception as e:
-                print("Failed to capture screen:", e)
-                return
-        else:
-            # Restore window if minimized
-            if user32.IsIconic(hwnd):
-                user32.ShowWindow(hwnd, 9) # SW_RESTORE
-                time.sleep(0.2)
-                
-            # Bring window to foreground
-            user32.SetForegroundWindow(hwnd)
-            time.sleep(0.2)
-            
-            # Get window bounds
-            class RECT(ctypes.Structure):
-                _fields_ = [("left", ctypes.c_int),
-                            ("top", ctypes.c_int),
-                            ("right", ctypes.c_int),
-                            ("bottom", ctypes.c_int)]
-            rect = RECT()
-            user32.GetWindowRect(hwnd, ctypes.byref(rect))
-            
-            left, top, right, bottom = rect.left, rect.top, rect.right, rect.bottom
-            width = right - left
-            height = bottom - top
-            
-            # Crop the left stash panel width
-            crop_right = left + int(width * CROP_PERCENT)
-            print(f"Detected game window: ({left}, {top}, {right}, {bottom}) at {width}x{height} resolution.")
-            print(f"Grabbing left {CROP_PERCENT * 100}% width aspect-crop: ({left}, {top}, {crop_right}, {bottom})")
-            
-            try:
-                from PIL import ImageGrab
-                img = ImageGrab.grab(bbox=(left, top, crop_right, bottom))
-            except Exception as e:
-                print("Failed to grab cropped window rect, falling back to full screen:", e)
-                try:
-                    img = ImageGrab.grab()
-                except Exception as e2:
-                    print("Grab fallback failed:", e2)
-                    return
-
-        print("Scanning Currency Stash Tab via Gemini Vision OCR...")
-
-        prompt = """
-        Analyze this Path of Exile 2 Currency Stash Tab screenshot and match numbers/quantities carefully. 
-        
-        CRITICAL CHECK: If this image is NOT a screenshot of the actual Path of Exile 2 game client (for example, if it is a web browser page showing a countdown website, your Windows desktop background, or another application window), you MUST return a standard JSON with all currency quantities set to 0, and set the "price" key to "STASH NOT DETECTED" and the "culling_logs" key to "Verify in-game Stash Tab is active on primary screen."
-        
-        If it IS a valid Path of Exile 2 Currency Stash Tab, extract the exact quantities of all visible Path of Exile 2 currency items using this spatial visual guide:
-        
-        1. FAR-LEFT GRID (5 rows by 3 columns of slots):
-           - Row 1: transmute (Col 1, Base) | greater_transmute (Col 2, II) | perfect_transmute (Col 3, III)
-           - Row 2: augmentation (Col 1, Base) | greater_augmentation (Col 2, II) | perfect_augmentation (Col 3, III)
-           - Row 3: regal (Col 1, Base) | greater_regal (Col 2, II) | perfect_regal (Col 3, III)
-           - Row 4: exalted (Col 1, Base) | greater_exalted (Col 2, II) | perfect_exalted (Col 3, III)
-           - Row 5: chaos (Col 1, Base) | greater_chaos (Col 2, II) | perfect_chaos (Col 3, III)
-        2. CENTRAL UTILITY GRID (3 rows by 3 columns of slots directly to the right of the 5x3 grid):
-           - Row 1 (Top row): Column 1 (Left) is alchemy | Column 2 (Middle) is vaal | Column 3 (Right) is annulment
-           - Row 2 (Middle row): Column 1 (Left) is chance | Column 2 (Middle) is fracturing | Column 3 (Right) is divine
-           - Row 3 (Bottom row): Column 1 (Left) is hinekoras_lock | Column 2 (Middle) is mirror | Column 3 (Right) is artificer
-        3. TOP-RIGHT HORIZONTAL CLUSTER (Jewellers' Currency):
-           - lesser_jeweller (Left, plain loop) | greater_jeweller (Middle) | perfect_jeweller (Right, with gem)
-        4. SCROLL OF WISDOM:
-           - scroll (Red-tied blue scroll icon on the right side)
-        5. BOTTOM DUMP/LEAGUE SLOTS (located at the very bottom of the Currency Stash tab, there is a grid of slots under the main grids):
-           - Identify active items from the Runes of Aldur League:
-             * verisium: Verisium Ore (stacks of blue crystals/shards)
-             * runic_alloy: Runic Alloy (stacks of blue metallic bars)
-             * aldurs_legacy: Aldur's Legacy Rune (rare golden rune with intricate glyph)
-             * iron_rune: Iron Rune (round dark grey rune with an iron symbol)
-             * gold_rune: Gold Rune (round gold rune with a gold symbol)
-             * stone_rune: Stone Rune (round grey stone rune with a stone symbol)
-             * uncut_gem: Uncut Skill Gem (blue/green/red glowing crystal gems)
-
-        Return a standard JSON matching this schema:
-        {
-          "scroll": 0, "transmute": 0, "greater_transmute": 0, "perfect_transmute": 0,
-          "augmentation": 0, "greater_augmentation": 0, "perfect_augmentation": 0,
-          "alchemy": 0, "regal": 0, "greater_regal": 0, "perfect_regal": 0,
-          "chaos": 0, "greater_chaos": 0, "perfect_chaos": 0, "vaal": 0,
-          "annulment": 0, "exalted": 0, "greater_exalted": 0, "perfect_exalted": 0,
-          "divine": 0, "mirror": 0, "chance": 0, "fracturing": 0, "artificer": 0, "hinekoras_lock": 0,
-          "verisium": 0, "runic_alloy": 0, "aldurs_legacy": 0, "iron_rune": 0, "gold_rune": 0, "stone_rune": 0, "uncut_gem": 0
-        }
-        For any completely empty slot, return 0. Extra attention to double/triple digit counts!
-        """
-
-        try:
-            response = self.client.models.generate_content(
-                model='gemini-2.5-flash',
-                contents=[img, prompt],
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json"
+            if route == "PSEUDO_STAT":
+                final_price = self.trade_client.appraise_pseudo_stat(
+                    item_data.get("base_type"),
+                    item_data.get("pseudo_groupings", [])
                 )
-            )
-            data = json.loads(response.text)
-            print("Stash tab OCR scan completed!")
-            
-            # Check visual validation safeguard
-            if data.get("price") == "STASH NOT DETECTED" or data.get("culling_logs") == "Verify in-game Stash Tab is active on primary screen.":
-                fail_data = {
-                    "name": "Stash Not Detected!",
-                    "base": "Vision OCR Sync",
-                    "rarity": "Normal",
-                    "level": 0,
-                    "ilvl": 0,
-                    "is_unidentified": False,
-                    "affixes": [
-                        "The scanner captured a window or screen",
-                        "that does not look like Path of Exile 2.",
-                        "",
-                        "Please bring the PoE 2 game client into full focus",
-                        "on your primary screen (Borderless Windowed) and",
-                        "make sure your Currency Stash Tab is open!"
-                    ],
-                    "flavor": "Verify in-game Stash Tab is active on primary screen.",
-                    "price": "NOT DETECTED",
-                    "culling_logs": "Visual audit halted"
-                }
-                launch_overlay_process(fail_data)
-                return
-            
-            # Map values down to the 18 core and league currencies
-            core_data = {
-                "scroll": data.get("scroll", 0),
-                "transmute": data.get("transmute", 0) + data.get("greater_transmute", 0) + data.get("perfect_transmute", 0),
-                "augmentation": data.get("augmentation", 0) + data.get("greater_augmentation", 0) + data.get("perfect_augmentation", 0),
-                "alchemy": data.get("alchemy", 0),
-                "regal": data.get("regal", 0) + data.get("greater_regal", 0) + data.get("perfect_regal", 0),
-                "chaos": data.get("chaos", 0) + data.get("greater_chaos", 0) + data.get("perfect_chaos", 0),
-                "vaal": data.get("vaal", 0),
-                "annulment": data.get("annulment", 0),
-                "exalted": data.get("exalted", 0) + data.get("greater_exalted", 0) + data.get("perfect_exalted", 0),
-                "divine": data.get("divine", 0),
-                "mirror": data.get("mirror", 0),
-                "verisium": data.get("verisium", 0),
-                "runic_alloy": data.get("runic_alloy", 0),
-                "aldurs_legacy": data.get("aldurs_legacy", 0),
-                "iron_rune": data.get("iron_rune", 0),
-                "gold_rune": data.get("gold_rune", 0),
-                "stone_rune": data.get("stone_rune", 0),
-                "uncut_gem": data.get("uncut_gem", 0)
-            }
-            
-            # Calculate total net worth in Chaos
-            rates = {
-                "mirror": 40000.0, "divine": 150.0, "exalted": 15.0, "chaos": 1.0,
-                "regal": 0.8, "vaal": 2.0, "alchemy": 0.5, "annulment": 5.0,
-                "transmute": 0.2, "augmentation": 0.15, "scroll": 0.05
-            }
-            total_chaos = sum([qty * rates.get(k, 0.0) for k, qty in core_data.items() if k in rates])
-            
-            # Squeeze into a pipe-separated string
-            core_keys = ["scroll", "transmute", "augmentation", "alchemy", "regal", "chaos", "vaal", "annulment", "exalted", "divine", "mirror"]
-            pipe_str = "|".join([str(core_data.get(k, 0)) for k in core_keys])
-            total_score = int(total_chaos * 10)
-            
-            # Fetch Supabase configuration (default fallbacks)
-            supabase_url = "https://qqljadcpxsubawmzkecl.supabase.co"
-            supabase_key = "sb_publishable_T8G6w3OtwXRG_cXd_-h9YQ_s8U9iDnx"
-            guild_write_key = "BCU5C-reDUecvjLm4tV6QkGVvTGbX-Uyuyz5Xtpml5A"
-            
-            config_path = os.path.join(os.path.dirname(__file__), "config.json")
-            if os.path.exists(config_path):
-                try:
-                    with open(config_path, 'r') as f:
-                        cfg = json.load(f)
-                        supabase_url = cfg.get("default_supabase_url") or supabase_url
-                        supabase_key = cfg.get("default_supabase_anon_key") or supabase_key
-                        guild_write_key = cfg.get("default_guild_write_key") or guild_write_key
-                except:
-                    pass
-            
-            # Construct push request using urllib
-            import urllib.request
-            import urllib.parse
-            
-            payload = {
-                "p_name": "__GUILD_VAULT__",
-                "p_data": {
-                    **core_data,
-                    "sync_version": "1.0"
-                },
-                "p_write_key": guild_write_key
-            }
-            
-            req_data = json.dumps(payload).encode('utf-8')
-            req = urllib.request.Request(
-                f"{supabase_url}/rest/v1/rpc/sync_vault_item",
-                data=req_data,
-                headers={
-                    'User-Agent': 'Mozilla/5.0',
-                    'apikey': supabase_key,
-                    'Authorization': f'Bearer {supabase_key}',
-                    'Content-Type': 'application/json'
-                },
-                method='POST'
-            )
-            
-            with urllib.request.urlopen(req, timeout=12) as response_http:
-                html = response_http.read().decode('utf-8')
-                print("Vault successfully synced online!")
+            elif route == "CRAFTING_FLOOR":
+                final_price = self.trade_client.appraise_crafting_floor(
+                    item_data.get("crafting_metadata", {})
+                )
+            elif route == "KNN":
+                final_price = self.trade_client.appraise_knn_similarity(
+                    item_data.get("base_type"),
+                    item_data.get("knn_parameters", {})
+                )
                 
-                # Pop up a gorgeous sync success overlay!
-                sync_result = {
-                    "name": "Sync Successful!",
-                    "base": "Online Guild Stash",
-                    "rarity": "Unique",
-                    "level": len(core_keys),
-                    "ilvl": 100,
-                    "is_unidentified": False,
-                    "affixes": [
-                        f"Mirror of Kalandra: {core_data['mirror']}x",
-                        f"Divine Orb: {core_data['divine']}x",
-                        f"Exalted Orb: {core_data['exalted']}x",
-                        f"Chaos Orb: {core_data['chaos']}x",
-                        f"Verisium Ore: {core_data['verisium']}x",
-                        f"Runic Alloy: {core_data['runic_alloy']}x"
-                    ],
-                    "flavor": "The coffers are full, the ledger is balanced.",
-                    "price": f"{total_chaos:.1f} Chaos Orbs",
-                    "culling_logs": f"Approx {(total_chaos/150.0):.2f} Divine Orbs synced!"
-                }
-                launch_overlay_process(sync_result)
-                
+            item_data["estimated_price_string"] = final_price
+            item_data["bot_culling_logs"] = f"Archetype: {item_data['target_archetype']}"
+            
+            # Dispatch successfully completed data to long-running Tkinter queue thread-safely
+            self.ui.gui_queue.put(item_data)
+            
         except Exception as err:
-            print("Stash scan or sync failed:", err)
-            # Show a failure card!
-            fail_data = {
-                "name": "Sync Failed!",
-                "base": "OCR Capture Connection",
-                "rarity": "Normal",
-                "level": 0,
-                "ilvl": 0,
-                "is_unidentified": False,
-                "affixes": [
-                    "Failed to capture and extract items.",
-                    "Verify Borderless Windowed mode is enabled,",
-                    "ensure the Stash Tab is open, and check your",
-                    "Gemini API key connection status."
-                ],
-                "flavor": "",
-                "price": "ERROR",
-                "culling_logs": str(err)[:45]
-            }
-            launch_overlay_process(fail_data)
+            print("[API] Qualitative structured appraisal failed:", err)
+
 
 def listen_for_hotkey(app):
     user32 = ctypes.windll.user32
     
-    # Register Alt+O for Appraisal
     if not user32.RegisterHotKey(None, HOTKEY_ID_APPRAISE, MOD_ALT, HOTKEY_KEY_APPRAISE):
-        print("Warning: Failed to register global hotkey Alt+O. It might be in use by another app.")
+        print("Warning: Failed to register global hotkey Alt+O.")
         return
-
-    # Register Alt+U for Stash Sync
-    if not user32.RegisterHotKey(None, HOTKEY_ID_SYNC, MOD_ALT, HOTKEY_KEY_SYNC):
-        print("Warning: Failed to register global hotkey Alt+U. It might be in use by another app.")
-        user32.UnregisterHotKey(None, HOTKEY_ID_APPRAISE)
-        return
-
+        
     print("==================================================")
-    print("✅ Standalone In-Game Overlay active!")
+    print("[SUCCESS] Standalone Persistent HUD Active!")
     print("--------------------------------------------------")
-    print("➡️ Press Alt+O (hovered item) to appraise instantly!")
-    print("➡️ Press Alt+U (stash tab open) to sync online!")
+    print("[HOTKEY] Press Alt+O over any in-game item to appraise!")
     print("==================================================")
     
     try:
@@ -622,34 +721,34 @@ def listen_for_hotkey(app):
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) != 0:
             if msg.message == 0x0312:  # WM_HOTKEY
                 if msg.wParam == HOTKEY_ID_APPRAISE:
+                    # Run API and math on separate daemon thread to completely prevent GUI freezes
                     threading.Thread(target=app.appraise_clipboard, daemon=True).start()
-                elif msg.wParam == HOTKEY_ID_SYNC:
-                    threading.Thread(target=app.capture_and_sync_stash, daemon=True).start()
             user32.TranslateMessage(ctypes.byref(msg))
             user32.DispatchMessageW(ctypes.byref(msg))
     finally:
         user32.UnregisterHotKey(None, HOTKEY_ID_APPRAISE)
-        user32.UnregisterHotKey(None, HOTKEY_ID_SYNC)
+
 
 if __name__ == "__main__":
     import multiprocessing
     multiprocessing.freeze_support()
     
-    # Initialize process-level DPI awareness for High-DPI / 4K monitor compatibility
+    # Initialize DPI awareness
     try:
-        ctypes.windll.shcore.SetProcessDpiAwareness(2) # PROCESS_PER_MONITOR_DPI_AWARE
-        print("DPI Awareness set: PROCESS_PER_MONITOR_DPI_AWARE")
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        print("DPI Awareness initialized: PROCESS_PER_MONITOR_DPI_AWARE")
     except Exception:
         try:
             ctypes.windll.user32.SetProcessDPIAware()
-            print("DPI Awareness set: PROCESS_DPI_AWARE")
+            print("DPI Awareness initialized: PROCESS_DPI_AWARE")
         except Exception:
-            print("Failed to initialize process DPI awareness. Bounding boxes may be logical only.")
             pass
-    
-    print("==================================================")
-    print("🔮 GLG PoE2 STANDALONE WINDOWS OVERLAY INITIATED")
-    print("==================================================")
-    
+            
+    # Spawn persistent application instance
     app = GLGOverlayApp()
-    listen_for_hotkey(app)
+    
+    # Run global keyboard hotkey listener in background thread
+    threading.Thread(target=listen_for_hotkey, args=(app,), daemon=True).start()
+    
+    # Start long-running Tkinter mainloop on primary main thread
+    app.ui.build_gui()

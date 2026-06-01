@@ -35,6 +35,13 @@ const appPrice = document.getElementById("appPrice");
 const appCullingLogs = document.getElementById("appCullingLogs");
 const btnSyncItem = document.getElementById("btnSyncItem");
 
+// Triage & Meta-Context Input hooks
+const chkForceLocal = document.getElementById("chkForceLocal");
+const metaContextInput = document.getElementById("metaContextInput");
+const appConfidenceLED = document.getElementById("appConfidenceLED");
+const appConfidenceLabel = document.getElementById("appConfidenceLabel");
+const appConfidenceReason = document.getElementById("appConfidenceReason");
+
 // Bulk / Vault Routing Elements
 const bulkTabIndexInput = document.getElementById("bulkTabIndex");
 const vaultStashTypeSelect = document.getElementById("vaultStashType");
@@ -257,19 +264,18 @@ const STASH_SCAN_SCHEMA = {
   required: ["detected_tab"]
 };
 
-// Item Appraiser Prompt coordination V2.0
-const APPRAISER_SYSTEM_INSTRUCTION = `You are an expert Path of Exile 2 Item Appraiser and Trade Evaluator.
-Analyze the raw copied PoE2 item text, extract its stats, and calculate its estimated market value in Chaos Orbs or Divine Orbs based on standard early access trade values.
+// Item Appraiser Prompt coordination V2.0 (Strict Metadata-Only Router)
+// Item Appraiser Prompt coordination V2.0 (Strict Metadata-Only Router)
+const APPRAISER_SYSTEM_INSTRUCTION = `You are the Strategic Router and Qualitative Metadata Engine for the GLG PoE2 Appraisal system.
+Analyze raw copied item text, identify its qualitative stats/archetype, and decide the optimal mathematical valuation route.
 
-VALUATION RULES:
-- Chase Uniques (e.g., Mageblood, Headhunter) are worth massive Divines (e.g. Mageblood 248 Divine Orbs, Headhunter 142 Divine Orbs).
-- Unique weapons/rings (e.g. Dreamfeather, The Taming) are worth 4 to 35 Divine Orbs.
-- Good Rare jewelry/rings with high resistances (e.g., +30% to any element), high maximum life (+50 or more), and high mana are worth 30 to 80 Chaos Orbs.
-- Standard common gear with low stats or high level requirements with minimal values is worth 1 to 5 Chaos Orbs.
-- Cull all bot posts (fake listings listed far below actual value). Explain what you culled in the bot_culling_logs field.
-- Formulate a brief, fun flavor text or funny review from a hypothetical guild member about this item.`;
+CRITICAL CONSTRAINTS:
+1. NO PROBABILITY GUESSING: Under Strategy 2 (CRAFTING_FLOOR), you MUST NEVER output raw probability counts (e.g., 'avg_essences_needed: 150') or hardcoded prices. Output only the 'essential_components' list and the qualitative 'synergy_multiplier'. The client-side system will calculate actual crafting math using a static local weight database.
+2. ROUTING PREFERENCE: Prioritize 'PSEUDO_STAT' as the primary routing engine for standard high-end gear. Choose 'CRAFTING_FLOOR' only for near-perfect multi-T1/T2 craftable rares that serve highly specific archetypes. Keep 'KNN' isolated for niche, experimental, or highly volatile items (like jewels and cluster jewels).
+3. SELF-ASSESSED TRUST INDEX: You must assign a 'confidence_score' (1-100) and 'confidence_reason'. Green (90-100) represents high-volume meta items or pure commodities. Yellow/Orange (60-89) represents good stats but off-meta or niche synergies. Red (<60) represents conflictive stats with extreme volatility.
+4. META-CONTEXT AWARENESS: If a user prepends '[META-CONTEXT: <context_text>]' at the top of the item text, you MUST read it, identify the active league meta hype (e.g., streamer bow meta), factor this directly into your qualitative decisions (such as boosting synergy_multiplier up to 1.8x for CRAFTING_FLOOR if highly demanded), and explain this active multiplier in the confidence_reason and flavor_text!`;
 
-// Schema definition for Tooltip Appraisal
+// Schema definition for Tooltip Appraisal (Qualitative)
 const APPRAISER_SCHEMA = {
   type: "OBJECT",
   properties: {
@@ -282,12 +288,375 @@ const APPRAISER_SCHEMA = {
       type: "ARRAY",
       items: { type: "STRING" }
     },
-    estimated_price_string: { type: "STRING" },
+    target_archetype: { type: "STRING", description: "Target build archetype, e.g. 'Aura Stacker Ring', 'Bleed Bow'." },
+    strategy_route: { type: "STRING", description: "Route: PSEUDO_STAT, CRAFTING_FLOOR, or KNN." },
+    pseudo_groupings: {
+      type: "ARRAY",
+      description: "Required for PSEUDO_STAT. Groups of mods to search broadly.",
+      items: {
+        type: "OBJECT",
+        properties: {
+          group_name: { type: "STRING" },
+          mods: { type: "ARRAY", items: { type: "STRING" } },
+          min_combined_value: { type: "NUMBER" }
+        },
+        required: ["group_name", "mods", "min_combined_value"]
+      }
+    },
+    crafting_metadata: {
+      type: "OBJECT",
+      description: "Required for CRAFTING_FLOOR.",
+      properties: {
+        essential_components: { type: "ARRAY", items: { type: "STRING" } },
+        synergy_multiplier: { type: "NUMBER" }
+      },
+      required: ["essential_components", "synergy_multiplier"]
+    },
+    knn_parameters: {
+      type: "OBJECT",
+      description: "Required for KNN.",
+      properties: {
+        target_dimensions: { type: "ARRAY", items: { type: "STRING" } },
+        dimension_weights: {
+          type: "OBJECT",
+          additionalProperties: { type: "NUMBER" }
+        }
+      },
+      required: ["target_dimensions", "dimension_weights"]
+    },
     bot_culling_logs: { type: "STRING" },
-    flavor_text: { type: "STRING" }
+    flavor_text: { type: "STRING" },
+    confidence_score: { type: "INTEGER", description: "Self-assessed confidence rating from 1 to 100." },
+    confidence_reason: { type: "STRING", description: "Brief qualitative explanation of the trust score." }
   },
-  required: ["name", "base_type", "rarity", "item_level", "level_req", "explicit_mods", "estimated_price_string", "bot_culling_logs"]
+  required: ["name", "base_type", "rarity", "item_level", "level_req", "explicit_mods", "strategy_route", "target_archetype", "bot_culling_logs", "confidence_score", "confidence_reason"]
 };
+
+// Static Local Crafting Weights Database for Chrome Extension
+const CRAFTING_COSTS_DB = {
+    bases: {
+        standard_rare_base: 5.0,
+        high_ilvl_base: 30.0,
+        fractured_base: 1500.0,
+        influenced_base: 150.0
+    },
+    essences: {
+        "Essence of Wrath": { cost_chaos: 4.0, avg_attempts: 80 },
+        "Essence of Anger": { cost_chaos: 4.0, avg_attempts: 80 },
+        "Essence of Hatred": { cost_chaos: 4.0, avg_attempts: 80 },
+        "Essence of Contempt": { cost_chaos: 5.0, avg_attempts: 100 },
+        "Essence of Zeal": { cost_chaos: 3.0, avg_attempts: 75 },
+        "Essence of Spite": { cost_chaos: 4.0, avg_attempts: 80 },
+        "Essence of Torment": { cost_chaos: 3.0, avg_attempts: 60 },
+        "Generic Essence": { cost_chaos: 3.0, avg_attempts: 80 }
+    },
+    metamods: {
+        "Prefixes Cannot Be Changed": 300.0,
+        "Suffixes Cannot Be Changed": 300.0,
+        "Can have up to 3 Crafted Modifiers": 300.0,
+        "Multimod": 300.0
+    },
+    orbs: {
+        "Veiled Orb": 600.0,
+        "Chaos Orb Spam": { cost_chaos: 1.0, avg_attempts: 350 },
+        "Exalted Orb Slam": 15.0,
+        "Orb of Annulment": 5.0,
+        "Vaal Orb": 2.0
+    },
+    divine_rate: 150.0 // Chaos per Divine Orb standard rate
+};
+
+// Dynamic rate indexer cache helpers
+async function fetchLiveDivineRate() {
+    return new Promise((resolve) => {
+        chrome.storage.local.get(["live_divine_rate", "live_divine_rate_timestamp"], async (data) => {
+            const now = Date.now();
+            const oneHour = 3600000; // 1 hour in ms
+            
+            if (data.live_divine_rate && data.live_divine_rate_timestamp && (now - data.live_divine_rate_timestamp < oneHour)) {
+                CRAFTING_COSTS_DB.divine_rate = data.live_divine_rate;
+                return resolve(data.live_divine_rate);
+            }
+            
+            console.log("[TRADE CLIENT] Refreshing real-time Divine exchange indexer for league: Aldur...");
+            const url = `https://www.pathofexile.com/api/trade2/exchange/poe2/Aldur`;
+            const payload = {
+                exchange: {
+                    status: { option: "online" },
+                    have: ["chaos"],
+                    want: ["divine"]
+                }
+            };
+            
+            try {
+                const res = await fetch(url, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "User-Agent": "Mozilla/5.0 GLGPoE2AppraiserExtension/1.0"
+                    },
+                    body: JSON.stringify(payload)
+                });
+                
+                if (res.ok) {
+                    const response = await res.json();
+                    if (response && response.result) {
+                        const rates = [];
+                        
+                        Object.keys(response.result).forEach(key => {
+                            const offers = response.result[key].offers || [];
+                            offers.forEach(offer => {
+                                const exc = offer.exchange || {};
+                                const itm = offer.item || {};
+                                if (exc.currency === "chaos" && itm.currency === "divine" && exc.amount && itm.amount) {
+                                    rates.push(parseFloat(exc.amount) / parseFloat(itm.amount));
+                                }
+                            });
+                        });
+                        
+                        if (rates.length > 0) {
+                            const topRates = rates.slice(0, 5);
+                            const avgRate = topRates.reduce((a, b) => a + b, 0) / topRates.length;
+                            console.log(`[TRADE CLIENT] Live Divine rate indexer loaded: 1 Divine = ${avgRate.toFixed(1)} Chaos`);
+                            
+                            chrome.storage.local.set({
+                                live_divine_rate: avgRate,
+                                live_divine_rate_timestamp: now
+                            });
+                            
+                            CRAFTING_COSTS_DB.divine_rate = avgRate;
+                            return resolve(avgRate);
+                        }
+                    }
+                }
+            } catch (err) {
+                console.error("[TRADE CLIENT] Live indexer failed:", err);
+            }
+            
+            // Fallback
+            console.log(`[TRADE CLIENT] Live indexer timed out. Falling back to standard rate: ${CRAFTING_COSTS_DB.divine_rate}c`);
+            resolve(CRAFTING_COSTS_DB.divine_rate);
+        });
+    });
+}
+
+// Throttled trade API wrapper for Chrome Extension
+let lastRequestTime = 0;
+const requestDelay = 1800; // 1.8 seconds delay
+
+async function throttle() {
+    const now = Date.now();
+    const elapsed = now - lastRequestTime;
+    if (elapsed < requestDelay) {
+        await new Promise(r => setTimeout(r, requestDelay - elapsed));
+    }
+    lastRequestTime = Date.now();
+}
+
+async function searchTradeItem(queryPayload) {
+    await throttle();
+    const url = `https://www.pathofexile.com/api/trade2/search/poe2/Aldur`;
+    try {
+        const res = await fetch(url, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "User-Agent": "Mozilla/5.0 GLGPoE2AppraiserExtension/1.0"
+            },
+            body: JSON.stringify(queryPayload)
+        });
+        if (res.ok) {
+            return await res.json();
+        }
+    } catch (err) {
+        console.error("[TRADE CLIENT] Search trade item failed:", err);
+    }
+    return null;
+}
+
+async function fetchTradeItems(itemIds, queryId) {
+    if (!itemIds || itemIds.length === 0) return null;
+    await throttle();
+    const idsStr = itemIds.slice(0, 10).join(",");
+    const url = `https://www.pathofexile.com/api/trade2/fetch/${idsStr}?query=${queryId}`;
+    try {
+        const res = await fetch(url, {
+            method: "GET",
+            headers: { "User-Agent": "Mozilla/5.0 GLGPoE2AppraiserExtension/1.0" }
+        });
+        if (res.ok) {
+            return await res.json();
+        }
+    } catch (err) {
+        console.error("[TRADE CLIENT] Fetch trade items failed:", err);
+    }
+    return null;
+}
+
+// JS appraisal engine strategy calculations
+async function appraisePseudoStatJS(baseType, pseudoGroupings) {
+    await fetchLiveDivineRate();
+    const statsFilters = [];
+    
+    (pseudoGroupings || []).forEach(grouping => {
+        const name = (grouping.group_name || "").toLowerCase();
+        const minVal = grouping.min_combined_value || 0;
+        let idVal = "pseudo.pseudo_total_elemental_resistance";
+        
+        if (name.includes("resistance")) {
+            idVal = "pseudo.pseudo_total_elemental_resistance";
+        } else if (name.includes("life")) {
+            idVal = "pseudo.pseudo_total_life";
+        } else if (name.includes("attribute") || name.includes("stat")) {
+            idVal = "pseudo.pseudo_total_attributes";
+        }
+        
+        statsFilters.push({
+            id: idVal,
+            value: { min: minVal }
+        });
+    });
+    
+    const queryPayload = {
+        query: {
+            status: { option: "online" },
+            type: baseType,
+            stats: [{
+                type: "and",
+                filters: statsFilters
+            }]
+        },
+        sort: { price: "asc" }
+    };
+    
+    const searchRes = await searchTradeItem(queryPayload);
+    if (!searchRes || !searchRes.result || searchRes.result.length === 0) {
+        return "5 Chaos Orbs";
+    }
+    
+    const fetchRes = await fetchTradeItems(searchRes.result.slice(0, 3), searchRes.id);
+    if (!fetchRes || !fetchRes.result || fetchRes.result.length === 0) {
+        return "5 Chaos Orbs";
+    }
+    
+    const pricesInChaos = [];
+    fetchRes.result.forEach(item => {
+        const price = item.listing?.price || {};
+        if (price.amount !== undefined && price.currency) {
+            let cost = parseFloat(price.amount);
+            if (price.currency === "divine") {
+                cost *= CRAFTING_COSTS_DB.divine_rate;
+            } else if (price.currency === "exalted") {
+                cost *= CRAFTING_COSTS_DB.orbs["Exalted Orb Slam"];
+            }
+            pricesInChaos.push(cost);
+        }
+    });
+    
+    if (pricesInChaos.length === 0) return "5 Chaos Orbs";
+    
+    const avgChaos = pricesInChaos.reduce((a, b) => a + b, 0) / pricesInChaos.length;
+    if (avgChaos >= CRAFTING_COSTS_DB.divine_rate) {
+        return `${(avgChaos / CRAFTING_COSTS_DB.divine_rate).toFixed(1)} Divine Orbs`;
+    }
+    return `${Math.round(avgChaos)} Chaos Orbs`;
+}
+
+async function appraiseCraftingFloorJS(metadata) {
+    await fetchLiveDivineRate();
+    const components = metadata.essential_components || [];
+    const synergyMult = metadata.synergy_multiplier || 1.0;
+    
+    let totalCostChaos = 0.0;
+    
+    components.forEach(comp => {
+        if (comp in CRAFTING_COSTS_DB.essences) {
+            const cfg = CRAFTING_COSTS_DB.essences[comp];
+            totalCostChaos += cfg.cost_chaos * cfg.avg_attempts;
+        } else if (comp in CRAFTING_COSTS_DB.orbs) {
+            const cfg = CRAFTING_COSTS_DB.orbs[comp];
+            if (typeof cfg === "object") {
+                totalCostChaos += cfg.cost_chaos * cfg.avg_attempts;
+            } else {
+                totalCostChaos += cfg;
+            }
+        } else if (comp in CRAFTING_COSTS_DB.metamods) {
+            totalCostChaos += CRAFTING_COSTS_DB.metamods[comp];
+        } else if (comp in CRAFTING_COSTS_DB.bases) {
+            totalCostChaos += CRAFTING_COSTS_DB.bases[comp];
+        } else {
+            totalCostChaos += 20.0; // Flat cost fallback
+        }
+    });
+    
+    const finalChaos = totalCostChaos * synergyMult;
+    if (finalChaos >= CRAFTING_COSTS_DB.divine_rate) {
+        return `${(finalChaos / CRAFTING_COSTS_DB.divine_rate).toFixed(1)} Divine Orbs`;
+    }
+    return `${Math.round(finalChaos)} Chaos Orbs`;
+}
+
+async function appraiseKnnSimilarityJS(baseType, knnParams) {
+    await fetchLiveDivineRate();
+    const dimensions = knnParams.target_dimensions || [];
+    const weights = knnParams.dimension_weights || {};
+    const k = knnParams.k_neighbors || 3;
+    
+    const queryPayload = {
+        query: {
+            status: { option: "online" },
+            type: baseType
+        },
+        sort: { price: "asc" }
+    };
+    
+    const searchRes = await searchTradeItem(queryPayload);
+    if (!searchRes || !searchRes.result || searchRes.result.length === 0) {
+        return "10 Chaos Orbs";
+    }
+    
+    const fetchRes = await fetchTradeItems(searchRes.result.slice(0, 10), searchRes.id);
+    if (!fetchRes || !fetchRes.result || fetchRes.result.length === 0) {
+        return "10 Chaos Orbs";
+    }
+    
+    const neighborPricing = [];
+    fetchRes.result.forEach(item => {
+        const price = item.listing?.price || {};
+        if (price.amount !== undefined && price.currency) {
+            let cost = parseFloat(price.amount);
+            if (price.currency === "divine") {
+                cost *= CRAFTING_COSTS_DB.divine_rate;
+            }
+            
+            const explicit = (item.item?.explicitMods || []).join(" ").toLowerCase();
+            let distance = 0.0;
+            
+            dimensions.forEach(dim => {
+                const w = weights[dim] || 1.0;
+                if (!explicit.includes(dim.toLowerCase())) {
+                    distance += 1.0 * w;
+                } else {
+                    distance += 0.2 * w;
+                }
+            });
+            neighborPricing.push({ distance, cost });
+        }
+    });
+    
+    neighborPricing.sort((a, b) => a.distance - b.distance);
+    if (neighborPricing.length === 0) return "10 Chaos Orbs";
+    
+    const topK = neighborPricing.slice(0, k);
+    const totalWeight = topK.reduce((sum, item) => sum + (1.0 / (item.distance + 0.1)), 0.0);
+    const weightedSum = topK.reduce((sum, item) => sum + (item.cost / (item.distance + 0.1)), 0.0);
+    
+    const finalChaos = weightedSum / totalWeight;
+    if (finalChaos >= CRAFTING_COSTS_DB.divine_rate) {
+        return `${(finalChaos / CRAFTING_COSTS_DB.divine_rate).toFixed(1)} Divine Orbs`;
+    }
+    return `${Math.round(finalChaos)} Chaos Orbs`;
+}
 
 // Helper to format hotkeys human-readably (e.g. "Alt+I")
 function formatHotkey(hk) {
@@ -325,7 +694,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   chrome.storage.local.get([
     "geminiKey", "supabaseUrl", "supabaseAnonKey", "guildWriteKey", "hotkeyIdentify", "hotkeyAppraise", 
     "bulkTabIndex", "vaultStashType", "vaultUsername", "vaultPassword",
-    "manualFireRes", "manualColdRes", "manualLightRes", "manualStr", "manualDex", "manualInt"
+    "manualFireRes", "manualColdRes", "manualLightRes", "manualStr", "manualDex", "manualInt",
+    "chkForceLocal", "metaContextInput"
   ], (data) => {
     geminiInput.value = data.geminiKey || defaultGeminiKey;
     supabaseUrlInput.value = data.supabaseUrl || defaultSupabaseUrl;
@@ -360,6 +730,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (data.manualStr !== undefined) manualStr.value = data.manualStr;
     if (data.manualDex !== undefined) manualDex.value = data.manualDex;
     if (data.manualInt !== undefined) manualInt.value = data.manualInt;
+
+    // Trust Toggles loading
+    if (data.chkForceLocal !== undefined) chkForceLocal.checked = data.chkForceLocal;
+    if (data.metaContextInput !== undefined) metaContextInput.value = data.metaContextInput;
   });
 
   // Vault Routing Change Listeners
@@ -382,6 +756,14 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   bulkTabIndexInput.addEventListener("input", () => {
     chrome.storage.local.set({ bulkTabIndex: parseInt(bulkTabIndexInput.value, 10) || 0 });
+  });
+
+  chkForceLocal.addEventListener("change", () => {
+    chrome.storage.local.set({ chkForceLocal: chkForceLocal.checked });
+  });
+
+  metaContextInput.addEventListener("input", () => {
+    chrome.storage.local.set({ metaContextInput: metaContextInput.value });
   });
 
   // Attempt auto-clipboard read on startup if in Appraiser mode
@@ -907,40 +1289,397 @@ async function captureAndUpload(stream, geminiKey, supabaseUrl, supabaseAnonKey,
 // V2.0 ITEM APPRAISER / TOOLTIP SCAN LOGIC
 // ==========================================
 
-// Refactored modular appraisal function
+// Local Triage Layer: Short-circuits simple commodities in JS same-origin
+const CHASE_UNIQUES_WATCHLIST = ["mageblood", "headhunter", "the taming", "bereks respite", "dreamfeather"];
+const COMMODITY_BASELINES = {
+    "mirror of kalandra": 40000.0,
+    "hinekoras lock": 15000.0,
+    "divine orb": 150.0,
+    "exalted orb": 15.0,
+    "greater exalted orb": 25.0,
+    "perfect exalted orb": 45.0,
+    "chaos orb": 1.0,
+    "greater chaos orb": 2.2,
+    "perfect chaos orb": 5.0,
+    "regal orb": 0.8,
+    "greater regal orb": 2.0,
+    "perfect regal orb": 4.0,
+    "vaal orb": 2.0,
+    "orb of alchemy": 0.5,
+    "orb of chance": 0.2,
+    "orb of annulment": 5.0,
+    "fracturing orb": 50.0,
+    "artificers orb": 8.0,
+    "orb of transmutation": 0.2,
+    "greater orb of transmutation": 0.5,
+    "perfect orb of transmutation": 1.2,
+    "orb of augmentation": 0.15,
+    "greater orb of augmentation": 0.3,
+    "perfect orb of augmentation": 0.8,
+    "scroll of wisdom": 0.05,
+    "lesser jewellers orb": 0.1,
+    "greater jewellers orb": 1.0,
+    "perfect jewellers orb": 5.0,
+    "verisium ore": 0.5,
+    "runic alloy": 2.0,
+    "aldurs legacy rune": 300.0,
+    "iron rune": 0.2,
+    "gold rune": 0.5,
+    "stone rune": 0.3,
+    "essence of wrath": 4.0,
+    "essence of anger": 4.0,
+    "essence of hatred": 4.0,
+    "essence of contempt": 5.0,
+    "essence of zeal": 3.0,
+    "essence of spite": 4.0,
+    "essence of torment": 3.0
+};
+
+function cleanPoEFormattingJS(text) {
+    return text.replace(/<<.*?>>/g, "").replace(/\r/g, "").trim();
+}
+
+async function routeAppraisalRequestJS(rawText) {
+    const text = cleanPoEFormattingJS(rawText);
+    const lines = text.split("\n").map(l => l.trim()).filter(l => l.length > 0);
+    
+    if (lines.length === 0) return null;
+    
+    const rarityLine = lines.find(l => l.startsWith("Rarity:")) || "";
+    const rarity = rarityLine.replace("Rarity:", "").trim();
+    
+    let itemName = "Unknown Item";
+    let itemBase = "Gear";
+    
+    const rarityIdx = lines.findIndex(l => l.startsWith("Rarity:"));
+    if (rarityIdx !== -1 && rarityIdx + 1 < lines.length) {
+        itemName = lines[rarityIdx + 1].replace(/-+/g, "").trim();
+        itemBase = (rarityIdx + 2 < lines.length) ? lines[rarityIdx + 2].replace(/-+/g, "").trim() : itemName;
+        if (itemName === itemBase || itemBase.includes("Rarity:") || itemBase.includes("Class")) {
+            itemBase = itemName;
+        }
+    }
+    
+    // Triage Check 1: Commodities
+    const isCurrency = rarity === "Currency";
+    const textLower = text.toLowerCase();
+    const isEssence = textLower.includes("essence");
+    const isRune = textLower.includes("rune");
+    const isFragment = textLower.includes("fragment") || textLower.includes("splinter");
+    
+    if (isCurrency || isEssence || isRune || isFragment) {
+        console.log(`[LOCAL TRIAGE] Commodity detected: ${itemName}. Bypassing AI.`);
+        const key = itemName.toLowerCase().trim();
+        let priceStr = "2 Chaos Orbs";
+        
+        await fetchLiveDivineRate();
+        
+        if (key.includes("divine orb")) {
+            priceStr = `${CRAFTING_COSTS_DB.divine_rate.toFixed(1)} Chaos Orbs`;
+        } else {
+            const val = COMMODITY_BASELINES[key] || 2.0;
+            if (val >= CRAFTING_COSTS_DB.divine_rate) {
+                priceStr = `${(val / CRAFTING_COSTS_DB.divine_rate).toFixed(1)} Divine Orbs`;
+            } else {
+                priceStr = val < 1.0 ? `${val.toFixed(1)} Chaos Orbs` : `${Math.round(val)} Chaos Orbs`;
+            }
+        }
+        
+        return {
+            name: itemName,
+            base_type: itemBase,
+            rarity: "Currency",
+            item_level: 1,
+            level_req: 0,
+            explicit_mods: ["Stackable trading commodity."],
+            strategy_route: "PSEUDO_STAT",
+            target_archetype: "Currency Exchange",
+            estimated_price_string: priceStr,
+            bot_culling_logs: "LOCAL TRIAGE BYPASS: Core Exchange Commodity",
+            flavor_text: "Pristine and universally accepted. Trade safely."
+        };
+    }
+    
+    // Triage Check 2: Static Uniques
+    if (rarity === "Unique") {
+        const nameLower = itemName.toLowerCase().trim();
+        const isChase = CHASE_UNIQUES_WATCHLIST.some(chase => nameLower.includes(chase));
+        
+        if (!isChase) {
+            console.log(`[LOCAL TRIAGE] Static Unique: ${itemName}. Bypassing AI.`);
+            
+            const queryPayload = {
+                query: {
+                    status: { option: "online" },
+                    name: itemName,
+                    type: itemBase
+                },
+                sort: { price: "asc" }
+            };
+            
+            await fetchLiveDivineRate();
+            const searchRes = await searchTradeItem(queryPayload);
+            let priceStr = "15 Chaos Orbs";
+            
+            if (searchRes && searchRes.result && searchRes.result.length > 0) {
+                const fetchRes = await fetchTradeItems(searchRes.result.slice(0, 3), searchRes.id);
+                if (fetchRes && fetchRes.result && fetchRes.result.length > 0) {
+                    const prices = [];
+                    fetchRes.result.forEach(itm => {
+                        const price = itm.listing?.price || {};
+                        if (price.amount !== undefined && price.currency) {
+                            let cost = parseFloat(price.amount);
+                            if (price.currency === "divine") {
+                                cost *= CRAFTING_COSTS_DB.divine_rate;
+                            }
+                            prices.push(cost);
+                        }
+                    });
+                    if (prices.length > 0) {
+                        const avg = prices.reduce((a, b) => a + b, 0) / prices.length;
+                        if (avg >= CRAFTING_COSTS_DB.divine_rate) {
+                            priceStr = `${(avg / CRAFTING_COSTS_DB.divine_rate).toFixed(1)} Divine Orbs`;
+                        } else {
+                            priceStr = `${Math.round(avg)} Chaos Orbs`;
+                        }
+                    }
+                }
+            }
+            
+            return {
+                name: itemName,
+                base_type: itemBase,
+                rarity: "Unique",
+                item_level: 80,
+                level_req: 60,
+                explicit_mods: ["Static unique stats matched."],
+                strategy_route: "PSEUDO_STAT",
+                target_archetype: "Static Unique Baseline",
+                estimated_price_string: priceStr,
+                bot_culling_logs: "LOCAL TRIAGE BYPASS: Static Unique Query",
+                flavor_text: `A standard ${itemName}. Reliable, steady price.`
+            };
+        }
+    }
+    
+    // Triage Check 3: Trash Rares
+    let itemLevel = 80;
+    const ilvlLine = lines.find(l => l.startsWith("Item Level:"));
+    if (ilvlLine) {
+        const match = ilvlLine.match(/\d+/);
+        if (match) itemLevel = parseInt(match[0], 10);
+    }
+    
+    const isMagic = rarity === "Magic";
+    const isNormal = rarity === "Normal";
+    
+    let explicitModsCount = 0;
+    lines.forEach(line => {
+        if (line.includes("Rarity:") || line.includes("Class") || line.includes("----") || line.includes("Requirements:") || line.includes("Item Level:") || line.includes("Level:")) {
+            return;
+        }
+        if (/\d+/.test(line) && (line.includes("%") || line.includes("+") || line.toLowerCase().includes("added") || line.toLowerCase().includes("increased"))) {
+            explicitModsCount++;
+        }
+    });
+    
+    if (isMagic || isNormal || itemLevel < 60 || (rarity === "Rare" && explicitModsCount < 3)) {
+        console.log(`[LOCAL TRIAGE] Trash gear: ${itemName}, ilvl: ${itemLevel}. Bypassing AI.`);
+        return {
+            name: itemName,
+            base_type: itemBase,
+            rarity: rarity,
+            item_level: itemLevel,
+            level_req: 40,
+            explicit_mods: ["Low modifier count or low item level."],
+            strategy_route: "PSEUDO_STAT",
+            target_archetype: "Vendor Trash",
+            estimated_price_string: "Trash Value",
+            bot_culling_logs: "LOCAL TRIAGE BYPASS: Low level or low modifier density",
+            flavor_text: "Vendor for Alteration Shards or Gold pieces immediately.",
+            confidence_score: 100,
+            confidence_reason: "Deterministic trash gear filter."
+        };
+    }
+    
+    // Passthrough
+    return { needsAI: true, name: itemName, base_type: itemBase, rarity, item_level: itemLevel };
+}
+
+// Display appraised Poe Tooltip Card in Popup
+async function renderAppraisalCardUI(autoSync, supabaseUrl, supabaseAnonKey, guildWriteKey) {
+  if (!appraisedItem) return;
+  
+  appTitle.textContent = appraisedItem.name;
+  appBase.textContent = appraisedItem.base_type;
+  
+  // Rarity Color Code
+  let color = "#af6025"; // Unique orange
+  const rarityLower = appraisedItem.rarity.toLowerCase();
+  if (rarityLower === 'rare') {
+    color = "#f7d05e"; // Rare yellow
+  } else if (rarityLower === 'magic') {
+    color = "#548cf7"; // Magic blue
+  } else if (rarityLower === 'normal') {
+    color = "#cbd5e1"; // Normal white
+  } else if (rarityLower === 'currency') {
+    color = "#aa9e82"; // Currency brown/gold
+  }
+  appTitle.style.color = color;
+  
+  // Explicit Stats list
+  appMods.innerHTML = "";
+  if (appraisedItem.explicit_mods) {
+    appraisedItem.explicit_mods.forEach(mod => {
+      const div = document.createElement("div");
+      div.textContent = mod;
+      appMods.appendChild(div);
+    });
+  }
+  
+  // Update 🚦 Trust Index Visuals
+  const score = appraisedItem.confidence_score !== undefined ? appraisedItem.confidence_score : 100;
+  const reason = appraisedItem.confidence_reason || "Local triage fast-path verification.";
+  
+  let ledColor = "#ef4444"; // Red
+  if (score >= 90) {
+    ledColor = "#10b981"; // Green
+  } else if (score >= 60) {
+    ledColor = "#f59e0b"; // Orange/Yellow
+  }
+  
+  appConfidenceLED.style.backgroundColor = ledColor;
+  appConfidenceLabel.textContent = `TRUST INDEX: ${score}%`;
+  appConfidenceReason.textContent = reason;
+  
+  appPrice.textContent = appraisedItem.estimated_price_string;
+  appCullingLogs.textContent = appraisedItem.bot_culling_logs;
+  
+  if (autoSync) {
+    log("Direct hotkey detected: Syncing appraised item immediately...");
+    await syncAppraisedItemDirectly(supabaseUrl, supabaseAnonKey, guildWriteKey);
+  } else {
+    appraisalCard.style.display = "block";
+  }
+}
+
+// Refactored modular appraisal function with Local Triage short-circuiting
 async function appraiseItemText(itemText, autoSync = false) {
   const geminiKey = geminiInput.value.trim();
   const supabaseUrl = supabaseUrlInput.value.trim();
   const supabaseAnonKey = supabaseAnonKeyInput.value.trim();
   const guildWriteKey = guildWriteKeyInput.value.trim();
+  const forceLocal = chkForceLocal.checked;
   
-  if (!geminiKey) {
-    log("Error: Gemini API Key required.", "error");
-    return;
-  }
-  if (!supabaseUrl || !supabaseAnonKey) {
-    log("Error: Supabase URL and Anon Key required.", "error");
-    return;
-  }
-  if (!guildWriteKey) {
-    log("Error: Guild Write Key required.", "error");
-    return;
-  }
   if (!itemText) {
     log("Error: Please paste item stats text first.", "error");
     return;
   }
   
   chrome.storage.local.set({ geminiKey, supabaseUrl, supabaseAnonKey, guildWriteKey });
-  logBox.innerHTML = `Status: Appraising item text stats via Gemini AI... ${autoSync ? '(Auto-Syncing)' : ''}`;
   appraisalCard.style.display = "none";
   
   try {
+    // 1. ENGAGE LOCAL DETERMINISTIC TRIAGE LAYER
+    const triageRes = await routeAppraisalRequestJS(itemText);
+    if (forceLocal || (triageRes && !triageRes.needsAI)) {
+      console.log(`[LOCAL TRIAGE] Fast-path short-circuit triggered! Bypassing Gemini API completely.`);
+      
+      let localRes = triageRes;
+      if (forceLocal && triageRes && triageRes.needsAI) {
+        console.log(`[LOCAL TRIAGE] Force Local active: executing dynamic search average...`);
+        localRes = {
+          name: triageRes.name || "Rare Gear",
+          base_type: triageRes.base_type || "Gear",
+          rarity: triageRes.rarity || "Rare",
+          item_level: triageRes.item_level || 80,
+          level_req: 60,
+          explicit_mods: ["Dynamic local evaluation (Gemini disabled)."],
+          strategy_route: "PSEUDO_STAT",
+          target_archetype: "Local Evaluation Only",
+          estimated_price_string: "15 Chaos Orbs",
+          bot_culling_logs: "LOCAL SEARCH (FORCE LOCAL ACTIVE)",
+          flavor_text: "Local lookup complete. Gemini API disabled.",
+          confidence_score: 100,
+          confidence_reason: "Force Local Only option is enabled."
+        };
+        
+        // Attempt dynamic average lookup for this base type
+        try {
+          const queryPayload = {
+            query: {
+              status: { option: "online" },
+              type: localRes.base_type
+            },
+            sort: { price: "asc" }
+          };
+          await fetchLiveDivineRate();
+          const searchRes = await searchTradeItem(queryPayload);
+          if (searchRes && searchRes.result && searchRes.result.length > 0) {
+            const fetchRes = await fetchTradeItems(searchRes.result.slice(0, 3), searchRes.id);
+            if (fetchRes && fetchRes.result && fetchRes.result.length > 0) {
+              const prices = [];
+              fetchRes.result.forEach(itm => {
+                const price = itm.listing?.price || {};
+                if (price.amount !== undefined && price.currency) {
+                  let cost = parseFloat(price.amount);
+                  if (price.currency === "divine") {
+                    cost *= CRAFTING_COSTS_DB.divine_rate;
+                  }
+                  prices.push(cost);
+                }
+              });
+              if (prices.length > 0) {
+                const avg = prices.reduce((a, b) => a + b, 0) / prices.length;
+                if (avg >= CRAFTING_COSTS_DB.divine_rate) {
+                  localRes.estimated_price_string = `${(avg / CRAFTING_COSTS_DB.divine_rate).toFixed(1)} Divine Orbs`;
+                } else {
+                  localRes.estimated_price_string = `${Math.round(avg)} Chaos Orbs`;
+                }
+              }
+            }
+          }
+        } catch (err) {
+          console.error("Local search fallback failed:", err);
+        }
+      }
+      
+      log(`[LOCAL TRIAGE] Bypass! Mapped to fast-path: "${localRes.target_archetype}"`, "success");
+      appraisedItem = localRes;
+      
+      if (autoSync && (!supabaseUrl || !supabaseAnonKey || !guildWriteKey)) {
+        log("Error: Supabase credentials and Guild Write Key are required for auto-syncing.", "error");
+        return;
+      }
+      
+      await renderAppraisalCardUI(autoSync, supabaseUrl, supabaseAnonKey, guildWriteKey);
+      return;
+    }
+    
+    // 2. PASSTHROUGH TO GEMINI AI ROUTER LAYER (Required for complex rares)
+    if (!geminiKey) {
+      log("Error: Gemini API Key required for complex rare item appraisal.", "error");
+      return;
+    }
+    if (!supabaseUrl || !supabaseAnonKey || !guildWriteKey) {
+      log("Error: Supabase URL, Anon Key, and Guild Write Key required.", "error");
+      return;
+    }
+    
+    logBox.innerHTML = `Status: Appraising complex rare item via Gemini AI... ${autoSync ? '(Auto-Syncing)' : ''}`;
+    
     const apiUrL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`;
+    
+    const metaContext = metaContextInput.value.trim();
+    let promptText = "";
+    if (metaContext) {
+      promptText += `[META-CONTEXT: ${metaContext}]\n\n`;
+    }
+    promptText += `Appraise the following Path of Exile 2 item text copied from in-game:\n\n${itemText}`;
     
     const payload = {
       contents: [{
-        parts: [{ text: `Appraise the following Path of Exile 2 item text copied from in-game:\n\n${itemText}` }]
+        parts: [{ text: promptText }]
       }],
       systemInstruction: {
         parts: [{ text: APPRAISER_SYSTEM_INSTRUCTION }]
@@ -966,40 +1705,26 @@ async function appraiseItemText(itemText, autoSync = false) {
     const responseText = resJson.candidates[0].content.parts[0].text;
     
     appraisedItem = JSON.parse(responseText);
-    log("Gemini successfully appraised item values!", "success");
+    log(`Gemini mapped route: "${appraisedItem.strategy_route}" for archetype: "${appraisedItem.target_archetype}"`, "success");
     
-    // Display appraised Poe Tooltip Card in Popup
-    appTitle.textContent = appraisedItem.name;
-    appBase.textContent = appraisedItem.base_type;
-    
-    // Rarity Color Code
-    let color = "#af6025"; // Unique orange
-    if (appraisedItem.rarity.toLowerCase() === 'rare') {
-      color = "#f7d05e"; // Rare yellow
-    } else if (appraisedItem.rarity.toLowerCase() === 'magic') {
-      color = "#548cf7"; // Magic blue
-    } else if (appraisedItem.rarity.toLowerCase() === 'normal') {
-      color = "#cbd5e1"; // Normal white
+    // Execute mathematical pricing engine locally to keep results completely dynamic and rate-limit safe!
+    let finalPrice = "10 Chaos Orbs";
+    if (appraisedItem.strategy_route === "PSEUDO_STAT") {
+        log("Executing Strategy 1 (Pseudo-Stat Grouping) live query...");
+        finalPrice = await appraisePseudoStatJS(appraisedItem.base_type, appraisedItem.pseudo_groupings);
+    } else if (appraisedItem.strategy_route === "CRAFTING_FLOOR") {
+        log("Executing Strategy 2 (Crafting Cost Floor) deterministic weight check...");
+        finalPrice = await appraiseCraftingFloorJS(appraisedItem.crafting_metadata);
+    } else if (appraisedItem.strategy_route === "KNN") {
+        log("Executing Strategy 3 (K-NN Vector Space Distance) isolated match...");
+        finalPrice = await appraiseKnnSimilarityJS(appraisedItem.base_type, appraisedItem.knn_parameters);
     }
-    appTitle.style.color = color;
     
-    // Explicit Stats list
-    appMods.innerHTML = "";
-    appraisedItem.explicit_mods.forEach(mod => {
-      const div = document.createElement("div");
-      div.textContent = mod;
-      appMods.appendChild(div);
-    });
+    // Set estimated price dynamically
+    appraisedItem.estimated_price_string = finalPrice;
+    log(`Calculated dynamic price: ${finalPrice}`, "success");
     
-    appPrice.textContent = appraisedItem.estimated_price_string;
-    appCullingLogs.textContent = appraisedItem.bot_culling_logs;
-    
-    if (autoSync) {
-      log("Direct hotkey detected: Syncing appraised item immediately...");
-      await syncAppraisedItemDirectly(supabaseUrl, supabaseAnonKey, guildWriteKey);
-    } else {
-      appraisalCard.style.display = "block";
-    }
+    await renderAppraisalCardUI(autoSync, supabaseUrl, supabaseAnonKey, guildWriteKey);
     
   } catch (err) {
     log(`Appraisal failed: ${err.message}`, "error");
