@@ -268,7 +268,7 @@ class GLGOverlayUI:
             control_row, text="✕", bg="#0c0a09", fg="#888279",
             activebackground="#1c1917", activeforeground="#ef4444",
             font=("Arial", 10, "bold"), bd=0, cursor="hand2",
-            command=self.root.withdraw
+            command=self.card_window.withdraw
         )
         btn_close.pack(side="right")
         
@@ -698,108 +698,118 @@ class GLGOverlayUI:
 
     def show_settings(self):
         """Spawns the HUD configuration panel for customizing hotkeys, opacity, and scale size."""
-        if hasattr(self, "settings_window") and self.settings_window.winfo_exists():
-            self.settings_window.lift()
-            self.settings_window.focus_force()
-            return
+        try:
+            if hasattr(self, "settings_window") and self.settings_window.winfo_exists():
+                self.settings_window.lift()
+                self.settings_window.focus_force()
+                return
+                
+            self.settings_window = tk.Toplevel(self.root)
+            self.settings_window.title("GLG HUD Settings")
+            self.settings_window.geometry("320x400")
+            self.settings_window.config(bg="#0c0a09", bd=1, relief="solid", highlightthickness=0)
+            self.settings_window.attributes("-topmost", True)
             
-        self.settings_window = tk.Toplevel(self.root)
-        self.settings_window.title("GLG HUD Settings")
-        self.settings_window.geometry("320x400")
-        self.settings_window.config(bg="#0c0a09", bd=1, relief="solid", highlightthickness=0)
-        self.settings_window.attributes("-topmost", True)
-        
-        # Center settings window on screen
-        sw = self.settings_window.winfo_screenwidth()
-        sh = self.settings_window.winfo_screenheight()
-        x = (sw - 320) // 2
-        y = (sh - 400) // 2
-        self.settings_window.geometry(f"320x400+{x}+{y}")
-        
-        # Header Title
-        lbl_s_title = tk.Label(self.settings_window, text="HUD CONFIGURATION", fg="#ffd700", bg="#0c0a09", font=("Cinzel", 11, "bold"))
-        lbl_s_title.pack(pady=10)
-        
-        # 1. Opacity Selector
-        lbl_op = tk.Label(self.settings_window, text="Appraisal Card Opacity:", fg="#a2a1a0", bg="#0c0a09", font=("Inter", 8, "bold"))
-        lbl_op.pack(anchor="w", padx=20, pady=(10, 2))
-        
-        op_frame = tk.Frame(self.settings_window, bg="#0c0a09")
-        op_frame.pack(fill="x", padx=20)
-        
-        opacities = [("50%", 0.5), ("80%", 0.8), ("90%", 0.9), ("100%", 1.0)]
-        self.opacity_buttons = {}
-        for label, val in opacities:
-            btn_op = tk.Button(
-                op_frame, text=label,
-                activebackground="#ffd700", activeforeground="#0c0a09",
-                font=("Inter", 7, "bold"), bd=1, relief="solid", cursor="hand2",
-                command=lambda v=val: self.update_opacity_setting(v)
+            # Center settings window on screen
+            sw = self.settings_window.winfo_screenwidth()
+            sh = self.settings_window.winfo_screenheight()
+            x = (sw - 320) // 2
+            y = (sh - 400) // 2
+            self.settings_window.geometry(f"320x400+{x}+{y}")
+            
+            # Header Title
+            lbl_s_title = tk.Label(self.settings_window, text="HUD CONFIGURATION", fg="#ffd700", bg="#0c0a09", font=("Cinzel", 11, "bold"))
+            lbl_s_title.pack(pady=10)
+            
+            # 1. Opacity Selector
+            lbl_op = tk.Label(self.settings_window, text="Appraisal Card Opacity:", fg="#a2a1a0", bg="#0c0a09", font=("Inter", 8, "bold"))
+            lbl_op.pack(anchor="w", padx=20, pady=(10, 2))
+            
+            op_frame = tk.Frame(self.settings_window, bg="#0c0a09")
+            op_frame.pack(fill="x", padx=20)
+            
+            opacities = [("50%", 0.5), ("80%", 0.8), ("90%", 0.9), ("100%", 1.0)]
+            self.opacity_buttons = {}
+            for label, val in opacities:
+                btn_op = tk.Button(
+                    op_frame, text=label,
+                    activebackground="#ffd700", activeforeground="#0c0a09",
+                    font=("Inter", 7, "bold"), bd=1, relief="solid", cursor="hand2",
+                    command=lambda v=val: self.update_opacity_setting(v)
+                )
+                btn_op.pack(side="left", fill="x", expand=True, padx=2)
+                self.opacity_buttons[val] = btn_op
+                
+            # 2. Scale / Size Selector
+            lbl_sz = tk.Label(self.settings_window, text="Appraisal Card Size:", fg="#a2a1a0", bg="#0c0a09", font=("Inter", 8, "bold"))
+            lbl_sz.pack(anchor="w", padx=20, pady=(15, 2))
+            
+            sz_frame = tk.Frame(self.settings_window, bg="#0c0a09")
+            sz_frame.pack(fill="x", padx=20)
+            
+            sizes = ["Small", "Medium", "Large"]
+            self.size_buttons = {}
+            for size in sizes:
+                btn_sz = tk.Button(
+                    sz_frame, text=size,
+                    activebackground="#ffd700", activeforeground="#0c0a09",
+                    font=("Inter", 7, "bold"), bd=1, relief="solid", cursor="hand2",
+                    command=lambda s=size: self.update_size_setting(s)
+                )
+                btn_sz.pack(side="left", fill="x", expand=True, padx=2)
+                self.size_buttons[size] = btn_sz
+                
+            self.refresh_settings_buttons_ui()
+                
+            # 3. Hotkey Modifier
+            lbl_hk = tk.Label(self.settings_window, text="Appraisal Hotkey: Ctrl + ", fg="#a2a1a0", bg="#0c0a09", font=("Inter", 8, "bold"))
+            lbl_hk.pack(anchor="w", padx=20, pady=(15, 2))
+            
+            hk_frame = tk.Frame(self.settings_window, bg="#0c0a09")
+            hk_frame.pack(fill="x", padx=20)
+            
+            self.ent_hk = tk.Entry(hk_frame, bg="#12100e", fg="#ffd700", insertbackground="#ffd700", bd=1, relief="solid", font=("Inter", 9), width=10, justify="center")
+            self.ent_hk.insert(0, self.hotkey_char)
+            self.ent_hk.pack(side="left", padx=5)
+            
+            btn_save_hk = tk.Button(
+                hk_frame, text="Apply Hotkey", bg="#1c1917", fg="#c5a880", font=("Inter", 8, "bold"), bd=1, relief="solid", cursor="hand2",
+                command=self.apply_new_hotkey
             )
-            btn_op.pack(side="left", fill="x", expand=True, padx=2)
-            self.opacity_buttons[val] = btn_op
+            btn_save_hk.pack(side="left", padx=5)
             
-        # 2. Scale / Size Selector
-        lbl_sz = tk.Label(self.settings_window, text="Appraisal Card Size:", fg="#a2a1a0", bg="#0c0a09", font=("Inter", 8, "bold"))
-        lbl_sz.pack(anchor="w", padx=20, pady=(15, 2))
-        
-        sz_frame = tk.Frame(self.settings_window, bg="#0c0a09")
-        sz_frame.pack(fill="x", padx=20)
-        
-        sizes = ["Small", "Medium", "Large"]
-        self.size_buttons = {}
-        for size in sizes:
-            btn_sz = tk.Button(
-                sz_frame, text=size,
-                activebackground="#ffd700", activeforeground="#0c0a09",
-                font=("Inter", 7, "bold"), bd=1, relief="solid", cursor="hand2",
-                command=lambda s=size: self.update_size_setting(s)
+            # 4. Startup Toggle (Start with Windows Registry)
+            lbl_su = tk.Label(self.settings_window, text="Windows System Boot Options:", fg="#a2a1a0", bg="#0c0a09", font=("Inter", 8, "bold"))
+            lbl_su.pack(anchor="w", padx=20, pady=(15, 2))
+            
+            su_frame = tk.Frame(self.settings_window, bg="#0c0a09")
+            su_frame.pack(fill="x", padx=20)
+            
+            self.startup_var = tk.BooleanVar(value=is_run_on_startup())
+            chk_startup = tk.Checkbutton(
+                su_frame, text="Start HUD with Windows", variable=self.startup_var,
+                bg="#0c0a09", fg="#cbd5e1", selectcolor="#0c0a09",
+                activebackground="#0c0a09", activeforeground="#ffd700",
+                font=("Inter", 8), cursor="hand2", bd=0, highlightthickness=0,
+                command=self.toggle_startup_setting
             )
-            btn_sz.pack(side="left", fill="x", expand=True, padx=2)
-            self.size_buttons[size] = btn_sz
+            chk_startup.pack(anchor="w")
             
-        self.refresh_settings_buttons_ui()
-            
-        # 3. Hotkey Modifier
-        lbl_hk = tk.Label(self.settings_window, text="Appraisal Hotkey: Ctrl + ", fg="#a2a1a0", bg="#0c0a09", font=("Inter", 8, "bold"))
-        lbl_hk.pack(anchor="w", padx=20, pady=(15, 2))
-        
-        hk_frame = tk.Frame(self.settings_window, bg="#0c0a09")
-        hk_frame.pack(fill="x", padx=20)
-        
-        self.ent_hk = tk.Entry(hk_frame, bg="#12100e", fg="#ffd700", insertbackground="#ffd700", bd=1, relief="solid", font=("Inter", 9), width=10, justify="center")
-        self.ent_hk.insert(0, self.hotkey_char)
-        self.ent_hk.pack(side="left", padx=5)
-        
-        btn_save_hk = tk.Button(
-            hk_frame, text="Apply Hotkey", bg="#1c1917", fg="#c5a880", font=("Inter", 8, "bold"), bd=1, relief="solid", cursor="hand2",
-            command=self.apply_new_hotkey
-        )
-        btn_save_hk.pack(side="left", padx=5)
-        
-        # 4. Startup Toggle (Start with Windows Registry)
-        lbl_su = tk.Label(self.settings_window, text="Windows System Boot Options:", fg="#a2a1a0", bg="#0c0a09", font=("Inter", 8, "bold"))
-        lbl_su.pack(anchor="w", padx=20, pady=(15, 2))
-        
-        su_frame = tk.Frame(self.settings_window, bg="#0c0a09")
-        su_frame.pack(fill="x", padx=20)
-        
-        self.startup_var = tk.BooleanVar(value=is_run_on_startup())
-        chk_startup = tk.Checkbutton(
-            su_frame, text="Start HUD with Windows", variable=self.startup_var,
-            bg="#0c0a09", fg="#cbd5e1", selectcolor="#0c0a09",
-            activebackground="#0c0a09", activeforeground="#ffd700",
-            font=("Inter", 8), cursor="hand2", bd=0, highlightthickness=0,
-            command=self.toggle_startup_setting
-        )
-        chk_startup.pack(anchor="w")
-        
-        # Close Button
-        btn_close = tk.Button(
-            self.settings_window, text="Close Settings", bg="#c5a880", fg="#0c0a09", font=("Inter", 9, "bold"), bd=1, relief="solid", cursor="hand2",
-            command=self.settings_window.destroy
-        )
-        btn_close.pack(pady=20)
+            # Close Button
+            btn_close = tk.Button(
+                self.settings_window, text="Close Settings", bg="#c5a880", fg="#0c0a09", font=("Inter", 9, "bold"), bd=1, relief="solid", cursor="hand2",
+                command=self.settings_window.destroy
+            )
+            btn_close.pack(pady=20)
+        except Exception as err:
+            import traceback
+            print("[HUD] Failed to open settings panel:", err)
+            print(traceback.format_exc())
+            try:
+                from tkinter import messagebox
+                messagebox.showerror("HUD Settings Error", f"Failed to initialize settings panel:\n{err}\n\n{traceback.format_exc()}")
+            except Exception:
+                pass
 
     def refresh_settings_buttons_ui(self):
         """Refreshes active/inactive styles for settings buttons dynamically."""
@@ -941,10 +951,11 @@ class GLGOverlayApp:
         VK_SHIFT = 0x10 # Shift key
         KEYEVENTF_KEYUP = 0x0002
         
-        # 1. Force release physical modifiers programmatically to settle OS key queue states
+        # 1. Force release physical modifiers and active hotkey programmatically to settle OS key queue states
         user32.keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, 0)
         user32.keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, 0)
         user32.keybd_event(VK_SHIFT, 0, KEYEVENTF_KEYUP, 0)
+        user32.keybd_event(HOTKEY_KEY_APPRAISE, 0, KEYEVENTF_KEYUP, 0)
         time.sleep(0.05)  # Small delay for OS key states to settle
         
         # 2. Simulate Programmatic Ctrl + C Copy
@@ -966,6 +977,9 @@ class GLGOverlayApp:
             "text": "APPRAISING...",
             "color": "#f59e0b"
         })
+        
+        # Wait a short moment for physical hotkey keys to be physically released by the user
+        time.sleep(0.18)
         
         self.simulate_ctrl_c()
         
