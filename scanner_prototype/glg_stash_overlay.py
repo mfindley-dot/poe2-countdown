@@ -20,6 +20,45 @@ def show_critical_startup_error(title, message):
     except Exception:
         pass
 
+def is_run_on_startup():
+    import winreg
+    key_path = r"Software\Microsoft\Windows\CurrentVersion\Run"
+    app_name = "GLG_PoE2_HUD"
+    try:
+        key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0, winreg.KEY_READ)
+        try:
+            winreg.QueryValueEx(key, app_name)
+            winreg.CloseKey(key)
+            return True
+        except FileNotFoundError:
+            winreg.CloseKey(key)
+            return False
+    except Exception:
+        return False
+
+def set_run_on_startup(enabled):
+    import winreg
+    key_path = r"Software\Microsoft\Windows\CurrentVersion\Run"
+    app_name = "GLG_PoE2_HUD"
+    try:
+        key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0, winreg.KEY_SET_VALUE)
+        if enabled:
+            if getattr(sys, 'frozen', False):
+                app_path = f'"{sys.executable}"'
+            else:
+                app_path = f'"{sys.executable}" "{os.path.abspath(__file__)}"'
+            winreg.SetValueEx(key, app_name, 0, winreg.REG_SZ, app_path)
+        else:
+            try:
+                winreg.DeleteValue(key, app_name)
+            except FileNotFoundError:
+                pass
+        winreg.CloseKey(key)
+        return True
+    except Exception as e:
+        print("[HUD] Failed to update startup registry:", e)
+        return False
+
 # Import the qualitative schema and deterministic calculators
 try:
     from appraisal_schema import AppraisalDecision, APPRAISAL_SYSTEM_INSTRUCTION
@@ -124,7 +163,7 @@ class GLGOverlayUI:
         self.root.config(bg='#0c0a09', bd=1, relief="solid", highlightthickness=0, highlightbackground="#c5a880")
         
         # Position Control Strip in top right corner of primary screen
-        strip_width, strip_height = 150, 28
+        strip_width, strip_height = 210, 28
         screen_width = self.root.winfo_screenwidth()
         strip_x = screen_width - strip_width - 20
         strip_y = 10
@@ -175,6 +214,14 @@ class GLGOverlayUI:
             command=self.show_settings
         )
         btn_strip_settings.pack(side="right", padx=(2, 2), pady=2, fill="y")
+        
+        btn_strip_toggle_card = tk.Button(
+            self.root, text="👁", bg="#1c1917", fg="#cbd5e1",
+            activebackground="#2e2a24", activeforeground="#ffd700",
+            font=("Arial", 9), bd=0, relief="solid", cursor="hand2", padx=6,
+            command=self.toggle_card_visibility
+        )
+        btn_strip_toggle_card.pack(side="right", padx=(2, 2), pady=2, fill="y")
         
         # Opaque small icon placed in top right next to menu button
         if self.strip_icon:
@@ -607,6 +654,16 @@ class GLGOverlayUI:
         self.card_window.deiconify()
         self.render_layout()
 
+    def toggle_card_visibility(self):
+        """Shows or hides the appraisal card window directly, allowing docking/restoring."""
+        if hasattr(self, "card_window") and self.card_window.winfo_exists():
+            if self.card_window.winfo_viewable():
+                self.card_window.withdraw()
+            else:
+                self.card_window.deiconify()
+                self.card_window.lift()
+                self.card_window.focus_force()
+
     def arm_auto_dismiss(self):
         self.cancel_auto_dismiss()
         self.auto_dismiss_job = self.card_window.after(10000, self.card_window.withdraw)
@@ -658,7 +715,7 @@ class GLGOverlayUI:
             
         self.settings_window = tk.Toplevel(self.root)
         self.settings_window.title("GLG HUD Settings")
-        self.settings_window.geometry("320x340")
+        self.settings_window.geometry("320x400")
         self.settings_window.config(bg="#0c0a09", bd=1, relief="solid", highlightthickness=0)
         self.settings_window.attributes("-topmost", True)
         
@@ -666,8 +723,8 @@ class GLGOverlayUI:
         sw = self.settings_window.winfo_screenwidth()
         sh = self.settings_window.winfo_screenheight()
         x = (sw - 320) // 2
-        y = (sh - 340) // 2
-        self.settings_window.geometry(f"320x340+{x}+{y}")
+        y = (sh - 400) // 2
+        self.settings_window.geometry(f"320x400+{x}+{y}")
         
         # Header Title
         lbl_s_title = tk.Label(self.settings_window, text="HUD CONFIGURATION", fg="#ffd700", bg="#0c0a09", font=("Cinzel", 11, "bold"))
@@ -730,6 +787,23 @@ class GLGOverlayUI:
         )
         btn_save_hk.pack(side="left", padx=5)
         
+        # 4. Startup Toggle (Start with Windows Registry)
+        lbl_su = tk.Label(self.settings_window, text="Windows System Boot Options:", fg="#a2a1a0", bg="#0c0a09", font=("Inter", 8, "bold"))
+        lbl_su.pack(anchor="w", padx=20, pady=(15, 2))
+        
+        su_frame = tk.Frame(self.settings_window, bg="#0c0a09")
+        su_frame.pack(fill="x", padx=20)
+        
+        self.startup_var = tk.BooleanVar(value=is_run_on_startup())
+        chk_startup = tk.Checkbutton(
+            su_frame, text="Start HUD with Windows", variable=self.startup_var,
+            bg="#0c0a09", fg="#cbd5e1", selectcolor="#0c0a09",
+            activebackground="#0c0a09", activeforeground="#ffd700",
+            font=("Inter", 8), cursor="hand2", bd=0, highlightthickness=0,
+            command=self.toggle_startup_setting
+        )
+        chk_startup.pack(anchor="w")
+        
         # Close Button
         btn_close = tk.Button(
             self.settings_window, text="Close Settings", bg="#c5a880", fg="#0c0a09", font=("Inter", 9, "bold"), bd=1, relief="solid", cursor="hand2",
@@ -766,6 +840,17 @@ class GLGOverlayUI:
         self.card_size_scale = value
         self.refresh_settings_buttons_ui()
         self.resize_card_window()
+
+    def toggle_startup_setting(self):
+        """Writes or deletes system boot shortcut based on startup checkbox state."""
+        enabled = self.startup_var.get()
+        success = set_run_on_startup(enabled)
+        from tkinter import messagebox
+        if success:
+            status = "enabled" if enabled else "disabled"
+            messagebox.showinfo("Registry Updated", f"Start HUD with Windows successfully {status}!")
+        else:
+            messagebox.showerror("Registry Error", "Failed to update Windows startup registry.")
 
     def apply_new_hotkey(self):
         from tkinter import messagebox
@@ -889,7 +974,12 @@ class GLGOverlayApp:
         user32 = ctypes.windll.user32
         VK_CONTROL = 0x11
         VK_C = 0x43
+        VK_MENU = 0x12  # Menu/Alt key
         KEYEVENTF_KEYUP = 0x0002
+        
+        # Release the physical Alt key if held down to prevent Alt+Ctrl+C lockup in game UIs
+        user32.keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, 0)
+        time.sleep(0.04)  # Small delay for OS key states to settle
         
         user32.keybd_event(VK_CONTROL, 0, 0, 0)
         user32.keybd_event(VK_C, 0, 0, 0)
@@ -897,6 +987,9 @@ class GLGOverlayApp:
         user32.keybd_event(VK_C, 0, KEYEVENTF_KEYUP, 0)
         user32.keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, 0)
         time.sleep(0.12)
+        
+        # Re-engage Alt key to maintain visual consistency of user states
+        user32.keybd_event(VK_MENU, 0, 0, 0)
 
     def appraise_clipboard(self):
         print("[HOTKEY] Appraisal triggered! Grabbing item statistics...")
