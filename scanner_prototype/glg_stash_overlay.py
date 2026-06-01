@@ -87,6 +87,16 @@ HOTKEY_KEY_APPRAISE = 0x71  # Ctrl+F2 (Virtual key code for F2 is 0x71)
 HOTKEY_KEY_SYNC = 0x55      # Alt+U (Virtual key code for 'U')
 
 # Native Win32 thread-safe clipboard reader
+def clear_clipboard():
+    user32 = ctypes.windll.user32
+    if not user32.OpenClipboard(None):
+        return False
+    try:
+        user32.EmptyClipboard()
+        return True
+    finally:
+        user32.CloseClipboard()
+
 def get_clipboard_text():
     user32 = ctypes.windll.user32
     kernel32 = ctypes.windll.kernel32
@@ -955,9 +965,11 @@ class GLGOverlayApp:
         self.api_enabled = True
         self.trade_client = TradeApiClient(league="Aldur")
         self.hotkey_thread_id = None
+        self.hotkey_vk = 0x71  # Default Ctrl+F2
         self.ui = GLGOverlayUI(self)
 
     def update_hotkey_registration(self, new_vk):
+        self.hotkey_vk = new_vk
         if self.hotkey_thread_id:
             WM_USER = 0x0400
             WM_UPDATE_HOTKEY = WM_USER + 100
@@ -968,26 +980,34 @@ class GLGOverlayApp:
         user32 = ctypes.windll.user32
         VK_CONTROL = 0x11
         VK_C = 0x43
-        VK_MENU = 0x12  # Menu/Alt key
-        VK_SHIFT = 0x10 # Shift key
         KEYEVENTF_KEYUP = 0x0002
         
-        # 1. Force release physical modifiers and active hotkey programmatically to settle OS key queue states
-        user32.keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, 0)
-        user32.keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, 0)
-        user32.keybd_event(VK_SHIFT, 0, KEYEVENTF_KEYUP, 0)
-        user32.keybd_event(HOTKEY_KEY_APPRAISE, 0, KEYEVENTF_KEYUP, 0)
-        time.sleep(0.05)  # Small delay for OS key states to settle
+        # Settle state
+        time.sleep(0.02)
         
-        # 2. Simulate Programmatic Ctrl + C Copy
-        user32.keybd_event(VK_CONTROL, 0, 0, 0)
-        time.sleep(0.03)
-        user32.keybd_event(VK_C, 0, 0, 0)
-        time.sleep(0.06)
-        user32.keybd_event(VK_C, 0, KEYEVENTF_KEYUP, 0)
-        time.sleep(0.03)
-        user32.keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, 0)
-        time.sleep(0.12)
+        # Check if Ctrl is physically held down
+        ctrl_held = (user32.GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0
+        
+        try:
+            if ctrl_held:
+                print("[HUD] Physical Ctrl is down, tapping C...")
+                user32.keybd_event(VK_C, 0, 0, 0)
+                time.sleep(0.05)
+                user32.keybd_event(VK_C, 0, KEYEVENTF_KEYUP, 0)
+            else:
+                print("[HUD] Physical Ctrl is not down, simulating Ctrl+C...")
+                user32.keybd_event(VK_CONTROL, 0, 0, 0)
+                try:
+                    time.sleep(0.02)
+                    user32.keybd_event(VK_C, 0, 0, 0)
+                    time.sleep(0.05)
+                    user32.keybd_event(VK_C, 0, KEYEVENTF_KEYUP, 0)
+                    time.sleep(0.02)
+                finally:
+                    user32.keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, 0)
+        except Exception as e:
+            print("[HUD] Error during copy simulation:", e)
+        time.sleep(0.05)
 
     def appraise_clipboard(self):
         try:
@@ -1004,7 +1024,7 @@ class GLGOverlayApp:
             try:
                 user32 = ctypes.windll.user32
                 start_wait = time.time()
-                while (user32.GetAsyncKeyState(HOTKEY_KEY_APPRAISE) & 0x8000) != 0:
+                while (user32.GetAsyncKeyState(self.hotkey_vk) & 0x8000) != 0:
                     time.sleep(0.01)
                     if time.time() - start_wait > 0.6:  # 600ms safety timeout
                         break
@@ -1012,11 +1032,40 @@ class GLGOverlayApp:
             except Exception:
                 time.sleep(0.18) # Fallback delay
             
+            # Clear clipboard to cleanly detect the new copy operation
+            clear_clipboard()
+            
             self.simulate_ctrl_c()
             
-            clipboard_text = get_clipboard_text()
+            # Poll clipboard for up to 500ms for new valid data
+            clipboard_text = ""
+            start_poll = time.time()
+            while time.time() - start_poll < 0.5:
+                text = get_clipboard_text()
+                if text and ("Rarity:" in text or "Item Class:" in text):
+                    clipboard_text = text
+                    break
+                time.sleep(0.02)
+                
             if not clipboard_text or not ("Rarity:" in clipboard_text or "Item Class:" in clipboard_text):
                 print("[HOTKEY] Clipboard does not contain valid Path of Exile item copy.")
+                
+                # Write diagnostic info to log
+                try:
+                    if getattr(sys, 'frozen', False):
+                        exe_dir = os.path.dirname(sys.executable)
+                    else:
+                        exe_dir = os.path.dirname(os.path.abspath(__file__))
+                    debug_log_path = os.path.join(exe_dir, "appraisal_debug.log")
+                    with open(debug_log_path, "a", encoding="utf-8") as f:
+                        f.write(f"\n=== ITEM NOT DETECTED AT {time.strftime('%Y-%m-%d %H:%M:%S')} ===\n")
+                        f.write(f"Clipboard Text: {repr(clipboard_text)}\n")
+                        f.write(f"Physical Ctrl down: {(ctypes.windll.user32.GetAsyncKeyState(0x11) & 0x8000) != 0}\n")
+                        f.write(f"Physical Hotkey down: {(ctypes.windll.user32.GetAsyncKeyState(self.hotkey_vk) & 0x8000) != 0}\n")
+                        f.write("==================================================\n")
+                except Exception as log_err:
+                    print("Failed to write soft-failure to local debug log:", log_err)
+                
                 self.ui.gui_queue.put({
                     "action": "set_status",
                     "text": "NO ITEM DETECTED",
