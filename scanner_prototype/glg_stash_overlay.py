@@ -978,33 +978,44 @@ class GLGOverlayApp:
 
     def simulate_ctrl_c(self):
         user32 = ctypes.windll.user32
-        VK_CONTROL = 0x11
+        VK_LCONTROL = 0xA2
         VK_C = 0x43
         KEYEVENTF_KEYUP = 0x0002
         
+        # Helper to press a key with proper hardware scan code
+        def press_key(vk):
+            scan = user32.MapVirtualKeyW(vk, 0)
+            user32.keybd_event(vk, scan, 0, 0)
+            
+        def release_key(vk):
+            scan = user32.MapVirtualKeyW(vk, 0)
+            user32.keybd_event(vk, scan, KEYEVENTF_KEYUP, 0)
+            
         # Settle state
-        time.sleep(0.02)
+        time.sleep(0.04)
         
-        # Check if Ctrl is physically held down
-        ctrl_held = (user32.GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0
+        # Check if generic Ctrl, Left Ctrl, or Right Ctrl is physically held down
+        ctrl_held = (
+            (user32.GetAsyncKeyState(0x11) & 0x8000) != 0 or  # VK_CONTROL
+            (user32.GetAsyncKeyState(0xA2) & 0x8000) != 0 or  # VK_LCONTROL
+            (user32.GetAsyncKeyState(0xA3) & 0x8000) != 0     # VK_RCONTROL
+        )
         
         try:
             if ctrl_held:
-                print("[HUD] Physical Ctrl is down, tapping C...")
-                user32.keybd_event(VK_C, 0, 0, 0)
-                time.sleep(0.05)
-                user32.keybd_event(VK_C, 0, KEYEVENTF_KEYUP, 0)
+                print("[HUD] Physical Ctrl is down, tapping C with scan code...")
+                press_key(VK_C)
+                time.sleep(0.06)
+                release_key(VK_C)
             else:
-                print("[HUD] Physical Ctrl is not down, simulating Ctrl+C...")
-                user32.keybd_event(VK_CONTROL, 0, 0, 0)
-                try:
-                    time.sleep(0.02)
-                    user32.keybd_event(VK_C, 0, 0, 0)
-                    time.sleep(0.05)
-                    user32.keybd_event(VK_C, 0, KEYEVENTF_KEYUP, 0)
-                    time.sleep(0.02)
-                finally:
-                    user32.keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, 0)
+                print("[HUD] Physical Ctrl is not down, simulating Left Ctrl+C with scan codes...")
+                press_key(VK_LCONTROL)
+                time.sleep(0.03)
+                press_key(VK_C)
+                time.sleep(0.06)
+                release_key(VK_C)
+                time.sleep(0.03)
+                release_key(VK_LCONTROL)
         except Exception as e:
             print("[HUD] Error during copy simulation:", e)
         time.sleep(0.05)
