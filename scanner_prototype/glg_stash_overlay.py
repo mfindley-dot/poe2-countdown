@@ -1,5 +1,10 @@
 import os
 import sys
+import ssl
+try:
+    ssl._create_default_https_context = ssl._create_unverified_context
+except Exception:
+    pass
 import json
 import ctypes
 import ctypes.wintypes
@@ -699,7 +704,7 @@ class GLGOverlayUI:
     def show_settings(self):
         """Spawns the HUD configuration panel for customizing hotkeys, opacity, and scale size."""
         try:
-            if hasattr(self, "settings_window") and self.settings_window.winfo_exists():
+            if hasattr(self, "settings_window") and self.settings_window is not None and self.settings_window.winfo_exists():
                 self.settings_window.lift()
                 self.settings_window.focus_force()
                 return
@@ -898,35 +903,42 @@ class GLGOverlayUI:
         """Pulls from thread-safe queue to handle direct background callbacks."""
         try:
             while True:
-                data = self.gui_queue.get_nowait()
-                if isinstance(data, dict) and data.get("action") == "show_warning":
-                    from tkinter import messagebox
-                    messagebox.showwarning(data.get("title", "Warning"), data.get("message", ""))
-                elif isinstance(data, dict) and data.get("action") == "show_info":
-                    from tkinter import messagebox
-                    messagebox.showinfo(data.get("title", "Info"), data.get("message", ""))
-                elif isinstance(data, dict) and data.get("action") == "set_status":
-                    text = data.get("text", "")
-                    color = data.get("color", "#cbd5e1")
-                    reset_after = data.get("reset_after", None)
-                    
-                    if hasattr(self, "lbl_strip_status") and self.lbl_strip_status.winfo_exists():
-                        self.lbl_strip_status.config(text=text, fg=color)
+                try:
+                    data = self.gui_queue.get_nowait()
+                    if isinstance(data, dict) and data.get("action") == "show_warning":
+                        from tkinter import messagebox
+                        messagebox.showwarning(data.get("title", "Warning"), data.get("message", ""))
+                    elif isinstance(data, dict) and data.get("action") == "show_info":
+                        from tkinter import messagebox
+                        messagebox.showinfo(data.get("title", "Info"), data.get("message", ""))
+                    elif isinstance(data, dict) and data.get("action") == "set_status":
+                        text = data.get("text", "")
+                        color = data.get("color", "#cbd5e1")
+                        reset_after = data.get("reset_after", None)
                         
-                    if reset_after:
-                        default_text = "GLG ACTIVE (LOCAL)" if not self.app.api_enabled else "GLG HUD ACTIVE"
-                        default_color = "#f59e0b" if not self.app.api_enabled else "#10b981"
-                        self.root.after(reset_after, lambda: self.lbl_strip_status.config(text=default_text, fg=default_color) if self.lbl_strip_status.winfo_exists() else None)
-                else:
-                    self.update_item_display(data)
-                    # Reset status to active after successful appraisal display
-                    default_text = "GLG ACTIVE (LOCAL)" if not self.app.api_enabled else "GLG HUD ACTIVE"
-                    default_color = "#f59e0b" if not self.app.api_enabled else "#10b981"
-                    if hasattr(self, "lbl_strip_status") and self.lbl_strip_status.winfo_exists():
-                        self.lbl_strip_status.config(text=default_text, fg=default_color)
-        except queue.Empty:
-            pass
-        self.root.after(100, self.poll_gui_queue)
+                        if hasattr(self, "lbl_strip_status") and self.lbl_strip_status.winfo_exists():
+                            self.lbl_strip_status.config(text=text, fg=color)
+                            
+                        if reset_after:
+                            default_text = "GLG HUD ACTIVE"
+                            default_color = "#10b981"
+                            self.root.after(reset_after, lambda: self.lbl_strip_status.config(text=default_text, fg=default_color) if self.lbl_strip_status.winfo_exists() else None)
+                    else:
+                        self.update_item_display(data)
+                        # Reset status to active after successful appraisal display
+                        default_text = "GLG HUD ACTIVE"
+                        default_color = "#10b981"
+                        if hasattr(self, "lbl_strip_status") and self.lbl_strip_status.winfo_exists():
+                            self.lbl_strip_status.config(text=default_text, fg=default_color)
+                except queue.Empty:
+                    break
+                except Exception as inner_err:
+                    print("[HUD] Error processing GUI queue item:", inner_err)
+        except Exception as outer_err:
+            print("[HUD] Critical error in poll_gui_queue loop:", outer_err)
+        finally:
+            if hasattr(self, "root") and self.root.winfo_exists():
+                self.root.after(100, self.poll_gui_queue)
 
 
 class GLGOverlayApp:
@@ -969,115 +981,115 @@ class GLGOverlayApp:
         time.sleep(0.12)
 
     def appraise_clipboard(self):
-        print("[HOTKEY] Appraisal triggered! Grabbing item statistics...")
-        
-        # Immediate status feedback
-        self.ui.gui_queue.put({
-            "action": "set_status",
-            "text": "APPRAISING...",
-            "color": "#f59e0b"
-        })
-        
-        # Wait a short moment for physical hotkey keys to be physically released by the user
-        time.sleep(0.18)
-        
-        self.simulate_ctrl_c()
-        
-        clipboard_text = get_clipboard_text()
-        if not clipboard_text or not ("Rarity:" in clipboard_text or "Item Class:" in clipboard_text):
-            print("[HOTKEY] Clipboard does not contain valid Path of Exile item copy.")
+        try:
+            print("[HOTKEY] Appraisal triggered! Grabbing item statistics...")
+            
+            # Immediate status feedback
             self.ui.gui_queue.put({
                 "action": "set_status",
-                "text": "NO ITEM DETECTED",
-                "color": "#ef4444",
-                "reset_after": 3000
+                "text": "APPRAISING...",
+                "color": "#f59e0b"
             })
-            return
-
-        # Check Force Local Only checkbox
-        force_local = not self.api_enabled
-        if self.ui.force_local_var:
-            force_local = force_local or self.ui.force_local_var.get()
-
-        # Engage Local Triage layer!
-        triage_res = route_appraisal_request(clipboard_text, self.trade_client)
-        
-        # If force_local is checked, or triage bypassed AI:
-        if force_local or "__ENGAGE_AI__" not in triage_res:
-            print("[LOCAL TRIAGE] Short-circuit triggered! Bypassing Gemini API completely.")
             
-            # If force_local is True and triage says needs AI, perform a fast-path local search average
-            if force_local and "__ENGAGE_AI__" in triage_res:
-                print("[LOCAL TRIAGE] Force Local mode: executing standard search average...")
-                base_type = triage_res.get("base_type", "Gear")
-                triage_res = {
-                    "name": triage_res.get("name", "Rare Gear"),
-                    "base_type": base_type,
-                    "rarity": triage_res.get("rarity", "Rare"),
-                    "item_level": triage_res.get("item_level", 80),
-                    "level_req": 60,
-                    "implicit_mods": [],
-                    "explicit_mods": ["Dynamic local evaluation (Gemini disabled)."],
-                    "strategy_route": "PSEUDO_STAT",
-                    "target_archetype": "Local Evaluation Only",
-                    "estimated_price_string": "15 Chaos Orbs",  # Standard fallback
-                    "bot_culling_logs": "LOCAL SEARCH (FORCE LOCAL ACTIVE)",
-                    "flavor_text": "Local lookup complete. Gemini API disabled.",
-                    "confidence_score": 100,
-                    "confidence_reason": "Force Local Only option is enabled."
-                }
+            # Wait a short moment for physical hotkey keys to be physically released by the user
+            time.sleep(0.18)
+            
+            self.simulate_ctrl_c()
+            
+            clipboard_text = get_clipboard_text()
+            if not clipboard_text or not ("Rarity:" in clipboard_text or "Item Class:" in clipboard_text):
+                print("[HOTKEY] Clipboard does not contain valid Path of Exile item copy.")
+                self.ui.gui_queue.put({
+                    "action": "set_status",
+                    "text": "NO ITEM DETECTED",
+                    "color": "#ef4444",
+                    "reset_after": 3000
+                })
+                return
+
+            # Check Force Local Only checkbox
+            force_local = not self.api_enabled
+            if self.ui.force_local_var:
+                force_local = force_local or self.ui.force_local_var.get()
+
+            # Engage Local Triage layer!
+            triage_res = route_appraisal_request(clipboard_text, self.trade_client)
+            
+            # If force_local is checked, or triage bypassed AI:
+            if force_local or "__ENGAGE_AI__" not in triage_res:
+                print("[LOCAL TRIAGE] Short-circuit triggered! Bypassing Gemini API completely.")
                 
-                # Perform a quick search by base type to get active price
-                try:
-                    query_payload = {
-                        "query": {
-                            "status": {"option": "online"},
-                            "type": base_type
-                        },
-                        "sort": {"price": "asc"}
+                # If force_local is True and triage says needs AI, perform a fast-path local search average
+                if force_local and "__ENGAGE_AI__" in triage_res:
+                    print("[LOCAL TRIAGE] Force Local mode: executing standard search average...")
+                    base_type = triage_res.get("base_type", "Gear")
+                    triage_res = {
+                        "name": triage_res.get("name", "Rare Gear"),
+                        "base_type": base_type,
+                        "rarity": triage_res.get("rarity", "Rare"),
+                        "item_level": triage_res.get("item_level", 80),
+                        "level_req": 60,
+                        "implicit_mods": [],
+                        "explicit_mods": ["Dynamic local evaluation (Gemini disabled)."],
+                        "strategy_route": "PSEUDO_STAT",
+                        "target_archetype": "Local Evaluation Only",
+                        "estimated_price_string": "15 Chaos Orbs",  # Standard fallback
+                        "bot_culling_logs": "LOCAL SEARCH (FORCE LOCAL ACTIVE)",
+                        "flavor_text": "Local lookup complete. Gemini API disabled.",
+                        "confidence_score": 100,
+                        "confidence_reason": "Force Local Only option is enabled."
                     }
-                    search_res = self.trade_client.search_item(query_payload)
-                    if search_res and search_res.get("result"):
-                        result_ids = search_res["result"]
-                        query_id = search_res["id"]
-                        fetch_res = self.trade_client.fetch_items(result_ids[:3], query_id)
-                        if fetch_res and fetch_res.get("result"):
-                            prices = []
-                            for item in fetch_res["result"]:
-                                p = item.get("listing", {}).get("price", {})
-                                amt = p.get("amount")
-                                cur = p.get("currency")
-                                if amt and cur:
-                                    cost = float(amt)
-                                    if cur == "divine":
-                                        cost *= self.trade_client.fetch_live_divine_rate()
-                                    prices.append(cost)
-                            if prices:
-                                avg = sum(prices) / len(prices)
-                                if avg >= self.trade_client.fetch_live_divine_rate():
-                                    triage_res["estimated_price_string"] = f"{(avg / self.trade_client.fetch_live_divine_rate()):.1f} Divine Orbs"
-                                else:
-                                    triage_res["estimated_price_string"] = f"{int(avg)} Chaos Orbs"
-                except Exception as e:
-                    print("[LOCAL TRIAGE] Failed to fetch live prices for Force Local fallback:", e)
                     
-            self.ui.gui_queue.put(triage_res)
-            return
+                    # Perform a quick search by base type to get active price
+                    try:
+                        query_payload = {
+                            "query": {
+                                "status": {"option": "online"},
+                                "type": base_type
+                            },
+                            "sort": {"price": "asc"}
+                        }
+                        search_res = self.trade_client.search_item(query_payload)
+                        if search_res and search_res.get("result"):
+                            result_ids = search_res["result"]
+                            query_id = search_res["id"]
+                            fetch_res = self.trade_client.fetch_items(result_ids[:3], query_id)
+                            if fetch_res and fetch_res.get("result"):
+                                prices = []
+                                for item in fetch_res["result"]:
+                                    p = item.get("listing", {}).get("price", {})
+                                    amt = p.get("amount")
+                                    cur = p.get("currency")
+                                    if amt and cur:
+                                        cost = float(amt)
+                                        if cur == "divine":
+                                            cost *= self.trade_client.fetch_live_divine_rate()
+                                        prices.append(cost)
+                                if prices:
+                                    avg = sum(prices) / len(prices)
+                                    if avg >= self.trade_client.fetch_live_divine_rate():
+                                        triage_res["estimated_price_string"] = f"{(avg / self.trade_client.fetch_live_divine_rate()):.1f} Divine Orbs"
+                                    else:
+                                        triage_res["estimated_price_string"] = f"{int(avg)} Chaos Orbs"
+                    except Exception as e:
+                        print("[LOCAL TRIAGE] Failed to fetch live prices for Force Local fallback:", e)
+                        
+                self.ui.gui_queue.put(triage_res)
+                return
 
-        # Inject Meta-Context if present
-        meta_context = ""
-        if self.ui.meta_context_var:
-            meta_context = self.ui.meta_context_var.get().strip()
+            # Inject Meta-Context if present
+            meta_context = ""
+            if self.ui.meta_context_var:
+                meta_context = self.ui.meta_context_var.get().strip()
 
-        print("[API] Complex Rare item confirmed. Submitting qualitative prompt to Supabase Edge Function (appraise-item)...")
-        
-        prompt = ""
-        if meta_context:
-            prompt += f"[META-CONTEXT: {meta_context}]\n\n"
+            print("[API] Complex Rare item confirmed. Submitting qualitative prompt to Supabase Edge Function (appraise-item)...")
             
-        prompt += f"Appraise this Path of Exile 2 item copied from in-game:\n{clipboard_text}"
+            prompt = ""
+            if meta_context:
+                prompt += f"[META-CONTEXT: {meta_context}]\n\n"
+                
+            prompt += f"Appraise this Path of Exile 2 item copied from in-game:\n{clipboard_text}"
 
-        try:
             import urllib.request
             
             url = "https://qqljadcpxsubawmzkecl.supabase.co/functions/v1/appraise-item"
@@ -1147,7 +1159,9 @@ class GLGOverlayApp:
                 self.ui.gui_queue.put(item_data)
                 
         except Exception as err:
-            print("[API] Supabase/Gemini structured appraisal failed:", err)
+            print("[API] Qualitative structured appraisal failed:", err)
+            import traceback
+            print(traceback.format_exc())
             self.ui.gui_queue.put({
                 "action": "set_status",
                 "text": "APPRAISAL ERROR",
