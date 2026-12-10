@@ -264,8 +264,44 @@
             </div>
 
             <div class="ui-right">
+              <span class="ui-stat" id="gameActLabel" style="color:#a8f5e8;">ACT I</span>
               <span class="ui-stat">WAVE: <strong id="gameWaveText" class="text-gold">1</strong></span>
               <span class="ui-stat">NET WORTH: <strong id="gameWorthText" class="text-gold">0c</strong></span>
+            </div>
+          </div>
+
+          <!-- Active Boss Health & Phase Banner -->
+          <div id="bossHudBanner" class="boss-hud-banner hidden">
+            <div class="boss-hud-header">
+              <span id="bossHudName" class="boss-hud-name">BOSS</span>
+              <span id="bossHudPhase" class="boss-hud-phase">PHASE 1</span>
+            </div>
+            <div class="boss-hud-bar-track">
+              <div id="bossHudBarFill" class="boss-hud-bar-fill"></div>
+            </div>
+          </div>
+
+          <!-- Hades-Style Inked-Portrait Cutscene Overlay -->
+          <div id="hadesCutsceneOverlay" class="hades-cutscene-overlay hidden">
+            <div class="cutscene-vignette"></div>
+            <div id="cutsceneBannerTitle" class="cutscene-banner-title">ACT I • CLEARFELL BEACH</div>
+            <div class="cutscene-portraits-stage">
+              <img id="cutscenePortraitLeft" class="cutscene-portrait cutscene-portrait-left" src="" alt="Left Speaker">
+              <img id="cutscenePortraitRight" class="cutscene-portrait cutscene-portrait-right" src="" alt="Right Speaker">
+            </div>
+            <div id="cutsceneDialogueCard" class="cutscene-dialogue-card">
+              <div class="cutscene-speaker-row">
+                <div>
+                  <div id="cutsceneSpeakerName" class="cutscene-speaker-name">THE HOODED ONE</div>
+                  <div id="cutsceneSpeakerTitle" class="cutscene-speaker-title">Campaign Exposition Vendor</div>
+                </div>
+                <div class="cutscene-controls">
+                  <button id="btnCutsceneNext" type="button" class="cutscene-btn">CONTINUE ▶</button>
+                  <button id="btnCutsceneSkip" type="button" class="cutscene-btn cutscene-btn-skip">SKIP [ESC]</button>
+                </div>
+              </div>
+              <div id="cutsceneDialogueText" class="cutscene-dialogue-text"></div>
+              <div class="cutscene-hint">Click box or press [SPACE / ENTER] to continue</div>
             </div>
           </div>
 
@@ -347,6 +383,15 @@
 
             <div class="class-kit-preview" id="classKitPreview">
               <strong>🏹 RANGER:</strong> Fires piercing 3-arrow Split Arrow fans • <strong>E:</strong> 8-Arrow Spreadshot • <strong>Space:</strong> Dodge Roll
+            </div>
+
+            <div class="waystone-bar" id="actSelectorBar" style="margin-bottom:6px;">
+              <span class="text-gold-faded font-cinzel" style="font-size: 11px; font-weight: bold;">STARTING ACT:</span>
+              <button class="waystone-pill active" data-act="1">ACT I: OGHAM WILDS</button>
+              <button class="waystone-pill" data-act="2">ACT II: VASTIRI DESERT</button>
+              <label style="display:inline-flex;align-items:center;gap:4px;font-size:10.5px;color:#d4ced9;margin-left:6px;cursor:pointer;">
+                <input type="checkbox" id="chkEnableCutscenes" checked style="accent-color:#ffd700;cursor:pointer;"> Cutscenes
+              </label>
             </div>
 
             <div class="waystone-bar" id="waystoneSelectorBar">
@@ -713,10 +758,12 @@
   </div>
 
   <!-- Core Javascript -->
-  <script src="guild-core.js?v=4.0"></script>
-  <script src="armory-ui.js?v=4.0"></script>
-  <script src="app.js?v=4.0"></script>
-  <script src="game.js?v=4.0"></script>
+  <script src="guild-core.js?v=5.0"></script>
+  <script src="armory-ui.js?v=5.0"></script>
+  <script src="cutscene-engine.js?v=5.0"></script>
+  <script src="engine-25d.js?v=5.0"></script>
+  <script src="app.js?v=5.0"></script>
+  <script src="game.js?v=5.0"></script>
 
   <!-- Unified Guild Authentication Helpers for Countdown Lobby -->
   <script>

@@ -3714,4 +3714,223 @@ body.ticker-hidden {
   text-decoration: underline;
 }
 
+/* ==========================================================================
+   V5.0 HADES CUTSCENE STAGE & BOSS HUD BANNER
+   ========================================================================== */
+.boss-hud-banner {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(460px, 64%);
+  background: rgba(16, 12, 22, 0.88);
+  border: 2px solid rgba(217, 82, 65, 0.75);
+  border-radius: 6px;
+  padding: 6px 12px 8px 12px;
+  z-index: 95;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.85);
+  pointer-events: none;
+}
+
+.boss-hud-banner.hidden {
+  display: none !important;
+}
+
+.boss-hud-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.boss-hud-name {
+  font-family: var(--font-header);
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: #ffe07d;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+.boss-hud-phase {
+  font-family: 'Outfit', sans-serif;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #f78c59;
+  text-transform: uppercase;
+}
+
+.boss-hud-bar-track {
+  width: 100%;
+  height: 11px;
+  background: #14101c;
+  border: 1px solid rgba(255, 224, 125, 0.35);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.boss-hud-bar-fill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #7a2232 0%, #d95241 60%, #ffe07d 100%);
+  transition: width 0.08s linear;
+}
+
+.hades-cutscene-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2500;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  background: radial-gradient(circle at 50% 45%, rgba(20, 16, 28, 0.42) 0%, rgba(10, 8, 15, 0.90) 100%);
+  backdrop-filter: blur(2px);
+  overflow: hidden;
+  padding: 18px 26px 20px 26px;
+  box-sizing: border-box;
+}
+
+.hades-cutscene-overlay.hidden {
+  display: none !important;
+}
+
+.cutscene-banner-title {
+  position: relative;
+  z-index: 3;
+  align-self: center;
+  margin-bottom: auto;
+  padding: 5px 18px;
+  background: rgba(20, 16, 28, 0.88);
+  border: 1px solid rgba(255, 210, 87, 0.45);
+  border-radius: 999px;
+  font-family: var(--font-header);
+  font-size: 0.78rem;
+  letter-spacing: 2px;
+  color: #ffe07d;
+  text-transform: uppercase;
+}
+
+.cutscene-portraits-stage {
+  position: absolute;
+  inset: 0 0 135px 0;
+  pointer-events: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  padding: 0 28px;
+  z-index: 2;
+}
+
+.cutscene-portrait {
+  height: 82%;
+  max-height: 520px;
+  width: auto;
+  object-fit: contain;
+  filter: brightness(0.45) saturate(0.75) drop-shadow(0 12px 26px rgba(0, 0, 0, 0.9));
+  transform: translateY(14px) scale(0.94);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), filter 0.24s ease;
+}
+
+.cutscene-portrait-right {
+  transform: scaleX(-1) translateY(14px) scale(0.94);
+}
+
+.cutscene-portrait.active-speaker {
+  filter: brightness(1.06) saturate(1.1) drop-shadow(0 0 22px rgba(255, 210, 87, 0.38)) drop-shadow(0 16px 32px rgba(0, 0, 0, 0.95));
+  transform: translateY(0px) scale(1.03);
+}
+
+.cutscene-portrait-right.active-speaker {
+  transform: scaleX(-1) translateY(0px) scale(1.03);
+}
+
+.cutscene-dialogue-card {
+  position: relative;
+  z-index: 4;
+  width: min(1040px, 100%);
+  margin: 0 auto;
+  background: linear-gradient(180deg, rgba(24, 19, 34, 0.96) 0%, rgba(14, 10, 20, 0.98) 100%);
+  border: 2px solid #c49238;
+  border-radius: 8px;
+  padding: 16px 22px 12px 22px;
+  box-shadow: 0 12px 35px rgba(0, 0, 0, 0.95), inset 0 0 24px rgba(196, 146, 56, 0.14);
+  cursor: pointer;
+}
+
+.cutscene-speaker-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  border-bottom: 1px dashed rgba(255, 210, 87, 0.25);
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+}
+
+.cutscene-speaker-name {
+  font-family: var(--font-header);
+  font-size: 1.12rem;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  color: #ffe07d;
+}
+
+.cutscene-speaker-title {
+  font-family: 'Outfit', sans-serif;
+  font-size: 0.72rem;
+  color: #9d93a8;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+}
+
+.cutscene-controls {
+  display: flex;
+  gap: 8px;
+}
+
+.cutscene-btn {
+  background: linear-gradient(180deg, #332614 0%, #181108 100%);
+  border: 1px solid #ffd257;
+  color: #ffe07d;
+  font-family: var(--font-header);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 6px 12px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.cutscene-btn-skip {
+  border-color: rgba(157, 147, 168, 0.45);
+  color: #d4ced9;
+  background: rgba(20, 16, 28, 0.85);
+}
+
+.cutscene-dialogue-text {
+  font-family: 'Outfit', sans-serif;
+  font-size: 1.02rem;
+  line-height: 1.5;
+  color: #f2eef5;
+  min-height: 52px;
+}
+
+.cutscene-kw {
+  font-weight: 700;
+  text-shadow: 0 0 8px currentColor;
+}
+.cutscene-kw-gold { color: #ffd257; }
+.cutscene-kw-crimson { color: #f78c59; }
+.cutscene-kw-cyan { color: #69d4cf; }
+.cutscene-kw-emerald { color: #98d166; }
+.cutscene-kw-violet { color: #debaff; }
+
+.cutscene-hint {
+  margin-top: 8px;
+  font-size: 0.68rem;
+  color: #756982;
+  text-align: right;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+}
+
 

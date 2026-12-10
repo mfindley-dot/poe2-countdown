@@ -754,6 +754,13 @@
       armory: [starter],
       equippedWeaponId: starter.uid,
       achievements: [],
+      campaignProgress: {
+        act1Cleared: false,
+        act2Cleared: false,
+        bossesDefeated: [],
+        relicsUnlocked: [],
+        cutscenesSeen: []
+      },
       pobSummary: null,
       vaultContributions: 0,
       dopamineClicks: 0,
@@ -768,7 +775,20 @@
       arcadeStats: { ...base.arcadeStats, ...(incoming?.arcadeStats || {}) },
       lifetimeStash: { ...base.lifetimeStash, ...(incoming?.lifetimeStash || {}) },
       armory: Array.isArray(incoming?.armory) && incoming.armory.length > 0 ? incoming.armory : base.armory,
-      achievements: Array.isArray(incoming?.achievements) ? Array.from(new Set(incoming.achievements)) : base.achievements
+      achievements: Array.isArray(incoming?.achievements) ? Array.from(new Set(incoming.achievements)) : base.achievements,
+      campaignProgress: {
+        ...(base.campaignProgress || {}),
+        ...(incoming?.campaignProgress || {}),
+        bossesDefeated: Array.isArray(incoming?.campaignProgress?.bossesDefeated)
+          ? Array.from(new Set(incoming.campaignProgress.bossesDefeated))
+          : (base.campaignProgress?.bossesDefeated || []),
+        relicsUnlocked: Array.isArray(incoming?.campaignProgress?.relicsUnlocked)
+          ? Array.from(new Set(incoming.campaignProgress.relicsUnlocked))
+          : (base.campaignProgress?.relicsUnlocked || []),
+        cutscenesSeen: Array.isArray(incoming?.campaignProgress?.cutscenesSeen)
+          ? Array.from(new Set(incoming.campaignProgress.cutscenesSeen))
+          : (base.campaignProgress?.cutscenesSeen || [])
+      }
     };
     if (!merged.equippedWeaponId && merged.armory.length > 0) {
       merged.equippedWeaponId = merged.armory[0].uid;

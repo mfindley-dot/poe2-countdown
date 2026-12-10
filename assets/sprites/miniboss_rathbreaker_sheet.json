@@ -1,0 +1,119 @@
+{
+  "id": "miniboss_rathbreaker",
+  "cellWidth": 96,
+  "cellHeight": 96,
+  "cols": 6,
+  "rows": 20,
+  "pivot": [
+    0.5,
+    0.88
+  ],
+  "directions": [
+    "S",
+    "W",
+    "N",
+    "E"
+  ],
+  "animations": {
+    "idle_S": {
+      "row": 0,
+      "frames": 4,
+      "fps": 6
+    },
+    "idle_W": {
+      "row": 1,
+      "frames": 4,
+      "fps": 6
+    },
+    "idle_N": {
+      "row": 2,
+      "frames": 4,
+      "fps": 6
+    },
+    "idle_E": {
+      "row": 3,
+      "frames": 4,
+      "fps": 6
+    },
+    "walk_S": {
+      "row": 4,
+      "frames": 6,
+      "fps": 10
+    },
+    "walk_W": {
+      "row": 5,
+      "frames": 6,
+      "fps": 10
+    },
+    "walk_N": {
+      "row": 6,
+      "frames": 6,
+      "fps": 10
+    },
+    "walk_E": {
+      "row": 7,
+      "frames": 6,
+      "fps": 10
+    },
+    "attack_S": {
+      "row": 8,
+      "frames": 6,
+      "fps": 14
+    },
+    "attack_W": {
+      "row": 9,
+      "frames": 6,
+      "fps": 14
+    },
+    "attack_N": {
+      "row": 10,
+      "frames": 6,
+      "fps": 14
+    },
+    "attack_E": {
+      "row": 11,
+      "frames": 6,
+      "fps": 14
+    },
+    "hit_S": {
+      "row": 12,
+      "frames": 2,
+      "fps": 10
+    },
+    "hit_W": {
+      "row": 13,
+      "frames": 2,
+      "fps": 10
+    },
+    "hit_N": {
+      "row": 14,
+      "frames": 2,
+      "fps": 10
+    },
+    "hit_E": {
+      "row": 15,
+      "frames": 2,
+      "fps": 10
+    },
+    "death_S": {
+      "row": 16,
+      "frames": 6,
+      "fps": 8
+    },
+    "death_W": {
+      "row": 17,
+      "frames": 6,
+      "fps": 8
+    },
+    "death_N": {
+      "row": 18,
+      "frames": 6,
+      "fps": 8
+    },
+    "death_E": {
+      "row": 19,
+      "frames": 6,
+      "fps": 8
+    }
+  }
+}

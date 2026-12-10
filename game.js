@@ -844,6 +844,106 @@ let delayedSlams = [];
 let distortionCanvas = null;
 let distortionCtx = null;
 
+// V5.0 2-Act Campaign & 2.5D State
+let selectedStartingAct = 1;
+let currentAct = 1;
+let cutscenesEnabled = true;
+let cutscenePlaying = false;
+let hitStopTimer = 0;
+let sandstormActive = false;
+let sandstormTickTimer = 0;
+let wardBeacon = null;
+let lightningPylons = [];
+let runRelics = { frostSignet: false, stormCore: false };
+let activeBossEntity = null;
+
+const ENEMY_SPRITE_25D = {
+  ogham_husk: { id: "mob_ogham_husk", scale: 1.85 },
+  zombie: { id: "mob_ogham_husk", scale: 1.85 },
+  briar_stalker: { id: "mob_briar_stalker", scale: 1.85 },
+  spider: { id: "mob_briar_stalker", scale: 1.85 },
+  vastiri_raider: { id: "mob_vastiri_raider", scale: 1.85 },
+  zealot: { id: "mob_vastiri_raider", scale: 1.85 },
+  sun_construct: { id: "mob_sun_construct", scale: 1.95 },
+  ghost: { id: "mob_sun_construct", scale: 1.95 },
+  banker: { id: "boss_creg_banker", scale: 2.0 },
+  miller: { id: "miniboss_miller", scale: 2.25 },
+  geonor: { id: "boss_count_geonor", scale: 2.45 },
+  rathbreaker: { id: "miniboss_rathbreaker", scale: 2.3 },
+  jamanra: { id: "boss_jamanra", scale: 2.55 }
+};
+
+function getPlayfieldMinY(radius = 0) {
+  if (window.Engine25D) return 96 + radius;
+  const forestLoaded = forestBgFrames.length > 0 && forestBgFrames[0].complete && forestBgFrames[0].naturalWidth > 0;
+  return (forestLoaded ? 360 : 0) + radius;
+}
+
+async function playCampaignCutscene(sceneId) {
+  if (!cutscenesEnabled || !window.GLGCutscene || typeof window.GLGCutscene.play !== "function") return;
+  cutscenePlaying = true;
+  keys.w = keys.a = keys.s = keys.d = false;
+  keys.ArrowUp = keys.ArrowDown = keys.ArrowLeft = keys.ArrowRight = false;
+  try {
+    await window.GLGCutscene.play(sceneId, { heroClass: player.class });
+  } catch (err) {
+    console.warn("[Cutscene] Skipped due to error:", err);
+  }
+  cutscenePlaying = false;
+  lastFrameTime = performance.now();
+  lastWaveSpawnTime = Date.now();
+}
+
+function recordCampaignUnlock(opts = {}) {
+  try {
+    const bridge = window.GLG_ARMORY_BRIDGE;
+    const prof = bridge && typeof bridge.getSyncProfile === "function" ? bridge.getSyncProfile() : null;
+    const handle = prof && prof.handle ? prof.handle : null;
+    if (!handle || !window.GuildCore || !window.GuildCore.profiles) return;
+    window.GuildCore.profiles.saveProfile(handle, (p) => {
+      const cp = p.campaignProgress || { act1Cleared: false, act2Cleared: false, bossesDefeated: [], relicsUnlocked: [], cutscenesSeen: [] };
+      const bosses = Array.from(new Set([...(cp.bossesDefeated || []), ...(opts.bossId ? [opts.bossId] : [])]));
+      const relics = Array.from(new Set([...(cp.relicsUnlocked || []), ...(opts.relic ? [opts.relic] : [])]));
+      return {
+        ...p,
+        campaignProgress: {
+          ...cp,
+          act1Cleared: Boolean(cp.act1Cleared || opts.act1Cleared),
+          act2Cleared: Boolean(cp.act2Cleared || opts.act2Cleared),
+          bossesDefeated: bosses,
+          relicsUnlocked: relics
+        }
+      };
+    }).catch(() => {});
+  } catch (_) {}
+}
+
+function syncBossHudBanner() {
+  const actEl = document.getElementById("gameActLabel");
+  if (actEl) {
+    const activeWaveNum = Math.max(1, wave - (lastWaveSpawnTime > 0 ? 1 : 0));
+    actEl.textContent = (activeWaveNum >= 11 && !activeBossEntity) ? "ENDLESS ATLAS" : currentAct === 2 ? "ACT II • VASTIRI" : "ACT I • OGHAM";
+    actEl.style.color = currentAct === 2 ? "#ffd257" : "#a8f5e8";
+  }
+  const banner = document.getElementById("bossHudBanner");
+  if (!banner) return;
+  const boss = activeBossEntity || activeApeBoss;
+  if (boss && boss.active && !boss.isDead && boss.hp > 0 && currentGameState === GameState.PLAY) {
+    banner.classList.remove("hidden");
+    const nameEl = document.getElementById("bossHudName");
+    const phaseEl = document.getElementById("bossHudPhase");
+    const fillEl = document.getElementById("bossHudBarFill");
+    if (nameEl) nameEl.textContent = boss.bossTitle || "WRAECLAST BOSS";
+    if (phaseEl) phaseEl.textContent = boss.bossPhaseLabel || (boss.enraged ? "PHASE 2" : "PHASE 1");
+    if (fillEl) {
+      const ratio = boss.introActive ? (boss.introHPProgress || 0) : (boss.hp / Math.max(1, boss.maxHp));
+      fillEl.style.width = `${Math.max(0, Math.min(100, ratio * 100)).toFixed(1)}%`;
+    }
+  } else {
+    banner.classList.add("hidden");
+  }
+}
+
 let wave = 1;
 let lastWaveSpawnTime = 0;
 let baseEnemyCount = 4;
@@ -990,10 +1090,11 @@ class Enemy {
   constructor(x, y, type, isElite = false) {
     this.x = x;
     this.y = y;
-    this.type = type; // "spider", "ghost", "zombie", "zealot", "ape", "banker"
+    this.type = type; // "spider", "ghost", "zombie", "zealot", "ogham_husk", "briar_stalker", "vastiri_raider", "sun_construct", "miller", "geonor", "rathbreaker", "jamanra", "ape", "banker"
     this.isElite = !!isElite;
     this.eliteMod = this.isElite ? ELITE_MODIFIERS[Math.floor(Math.random() * ELITE_MODIFIERS.length)] : null;
-    this.isBoss = (type === "ape");
+    this.isMiniBoss = (type === "miller" || type === "rathbreaker");
+    this.isBoss = (type === "ape" || type === "geonor" || type === "jamanra" || this.isMiniBoss);
 
     this.vx = 0;
     this.vy = 0;
@@ -1003,48 +1104,99 @@ class Enemy {
     this.despairTimer = 0;
     this.chillTimer = 0;
 
-    // Sprite animation states
+    // 2.5D & legacy sprite animation states
+    this.dir4 = "S";
+    this.animTime = Math.random() * 2.0;
+    this.attackAnimTimer = 0;
+    this.deathAnimTime = 0;
+    this.phase = 1;
+    this.specialCooldown = 2.2;
+    this.summonCooldown = 6.5;
     this.animFrame = 0;
     this.animTick = 0;
     this.isDead = false;
     this.deathTimer = 0;
+    this.bossTitle = "";
+    this.bossPhaseLabel = "PHASE 1";
 
     const tierHpMult = 1 + (selectedWaystoneTier - 1) * 0.28;
     const tierSpdMult = 1 + (selectedWaystoneTier - 1) * 0.05;
 
-    if (type === "spider") {
+    if (type === "spider" || type === "briar_stalker") {
       this.radius = 22;
       this.hp = (45 + wave * 4.5) * tierHpMult;
       this.maxHp = this.hp;
-      this.speed = (1.6 + Math.random() * 0.35) * tierSpdMult;
+      this.speed = (type === "briar_stalker" ? 1.72 : 1.6) + Math.random() * 0.35;
+      this.speed *= tierSpdMult;
       this.color = "#4b5563";
       this.damage = 4;
-    } else if (type === "ghost") {
+    } else if (type === "ghost" || type === "sun_construct") {
       this.radius = 24;
-      this.hp = (80 + wave * 6.5) * tierHpMult;
+      this.hp = ((type === "sun_construct" ? 105 : 80) + wave * 6.5) * tierHpMult;
       this.maxHp = this.hp;
-      this.speed = 1.15 * tierSpdMult;
-      this.color = "#a5f3fc";
-      this.damage = 7;
+      this.speed = (type === "sun_construct" ? 1.05 : 1.15) * tierSpdMult;
+      this.color = type === "sun_construct" ? "#fbbf24" : "#a5f3fc";
+      this.damage = type === "sun_construct" ? 9 : 7;
       this.lastFreezeBeamTime = 0;
       this.beamCharging = false;
       this.beamChargeTimer = 0;
       this.beamTargetAngle = 0;
-    } else if (type === "zombie") {
+    } else if (type === "zombie" || type === "ogham_husk") {
       this.radius = 24;
-      this.hp = (62 + wave * 5.0) * tierHpMult;
+      this.hp = ((type === "ogham_husk" ? 68 : 62) + wave * 5.2) * tierHpMult;
       this.maxHp = this.hp;
       this.speed = (1.3 + Math.random() * 0.3) * tierSpdMult;
       this.color = "#15803d";
       this.damage = 5;
-    } else if (type === "zealot") {
+    } else if (type === "zealot" || type === "vastiri_raider") {
       this.radius = 24;
-      this.hp = (95 + wave * 7.5) * tierHpMult;
+      this.hp = ((type === "vastiri_raider" ? 100 : 95) + wave * 7.5) * tierHpMult;
       this.maxHp = this.hp;
-      this.speed = 1.2 * tierSpdMult;
-      this.color = "#dc2626";
+      this.speed = (type === "vastiri_raider" ? 1.48 : 1.2) * tierSpdMult;
+      this.color = type === "vastiri_raider" ? "#d97706" : "#dc2626";
       this.damage = 8;
       this.lastBloodRuneTime = Date.now() - 1500;
+    } else if (type === "miller") {
+      this.radius = 40;
+      this.hp = (780 + wave * 120) * tierHpMult;
+      this.maxHp = this.hp;
+      this.speed = 1.18 * tierSpdMult;
+      this.color = "#f59e0b";
+      this.damage = 14;
+      this.bossTitle = "THE BLOATED TAX-MILLER";
+      this.bossPhaseLabel = "ACT I MINI-BOSS";
+      this.specialCooldown = 2.5;
+    } else if (type === "geonor") {
+      this.radius = 48;
+      this.hp = (1950 + wave * 240) * tierHpMult;
+      this.maxHp = this.hp;
+      this.speed = 1.32 * tierSpdMult;
+      this.color = "#69d4cf";
+      this.damage = 17;
+      this.bossTitle = "COUNT GEONOR, THE PUTRID WOLF";
+      this.bossPhaseLabel = "PHASE 1 • FROST CLEAVE";
+      this.specialCooldown = 2.6;
+      this.pounceTimer = 0;
+    } else if (type === "rathbreaker") {
+      this.radius = 42;
+      this.hp = (1450 + wave * 180) * tierHpMult;
+      this.maxHp = this.hp;
+      this.speed = 1.45 * tierSpdMult;
+      this.color = "#ea580c";
+      this.damage = 15;
+      this.bossTitle = "HYENA-LORD RATHBREAKER";
+      this.bossPhaseLabel = "ACT II MINI-BOSS";
+      this.specialCooldown = 2.2;
+    } else if (type === "jamanra") {
+      this.radius = 52;
+      this.hp = (3100 + wave * 320) * tierHpMult;
+      this.maxHp = this.hp;
+      this.speed = 1.12 * tierSpdMult;
+      this.color = "#ffe07d";
+      this.damage = 20;
+      this.bossTitle = "JAMANRA, THE ABOMINATION";
+      this.bossPhaseLabel = "PHASE 1 • LIGHTNING PYLONS";
+      this.specialCooldown = 2.4;
     } else if (type === "ape") {
       this.radius = 54;
       this.hp = (1150 + wave * 280) * tierHpMult;
@@ -1052,6 +1204,8 @@ class Enemy {
       this.speed = 0.78 * tierSpdMult;
       this.color = "#7c2d12";
       this.damage = 18;
+      this.bossTitle = "OLE-APE PILLAR DEMON";
+      this.bossPhaseLabel = "ENDLESS TITAN";
       this.lastSlamTime = Date.now();
       this.slamCharging = false;
       this.slamTargetX = 0;
@@ -1090,17 +1244,21 @@ class Enemy {
       this.isBoss = false;
     }
 
-    if (this.isElite && type !== "ape" && type !== "banker") {
+    if (this.isElite && !this.isBoss && type !== "banker") {
       this.hp *= 2.8;
       this.maxHp = this.hp;
       this.radius += 5;
       if (this.eliteMod === "Hasted") this.speed *= 1.35;
-      if (this.eliteMod === "Armoured") this.hp *= 1.35, (this.maxHp = this.hp);
+      if (this.eliteMod === "Armoured") { this.hp *= 1.35; this.maxHp = this.hp; }
     }
   }
 
   update() {
+    this.animTime += dtSeconds;
+    if (this.attackAnimTimer > 0) this.attackAnimTimer = Math.max(0, this.attackAnimTimer - dtSeconds);
+
     if (this.isDead) {
+      this.deathAnimTime += dtSeconds;
       this.vx = 0;
       this.vy = 0;
       this.deathTimer -= dt60;
@@ -1166,28 +1324,33 @@ class Enemy {
       this.vy = 0;
     }
 
-    if (this.type === "spider") {
+    if (window.Engine25D) {
+      this.dir4 = Engine25D.vecToDir4(this.vx, this.vy, this.dir4);
+    }
+
+    if (this.type === "spider" || this.type === "briar_stalker") {
       this.x += this.vx * dt60;
       this.y += this.vy * dt60;
       const isMoving = (this.vx !== 0 || this.vy !== 0);
       if (isMoving && !this.isDead) {
-        this.bounceY = Math.abs(Math.sin((this.animFrame + this.x * 0.05) * 0.9)) * 5;
+        this.bounceY = Math.abs(Math.sin((this.animFrame + this.x * 0.05) * 0.9)) * 4;
       } else {
         this.bounceY = 0;
       }
-    } else if (this.type === "zombie") {
+    } else if (this.type === "zombie" || this.type === "ogham_husk") {
       this.x += this.vx * dt60;
       this.y += this.vy * dt60;
-    } else if (this.type === "zealot") {
+    } else if (this.type === "zealot" || this.type === "vastiri_raider") {
       const now = Date.now();
       if (dist < 260 && !distracted) {
-        this.vx *= 0.25;
-        this.vy *= 0.25;
+        this.vx *= this.type === "vastiri_raider" ? 0.55 : 0.25;
+        this.vy *= this.type === "vastiri_raider" ? 0.55 : 0.25;
         if (now - this.lastBloodRuneTime > 4200) {
           this.lastBloodRuneTime = now;
+          this.attackAnimTimer = 0.4;
           bloodRunes.push({
             x: player.x + (Math.random() * 40 - 20),
-            y: Math.max(380, player.y + (Math.random() * 40 - 20)),
+            y: Math.max(getPlayfieldMinY(20), player.y + (Math.random() * 40 - 20)),
             radius: 48,
             timer: 1.25,
             maxTimer: 1.25,
@@ -1197,7 +1360,7 @@ class Enemy {
       }
       this.x += this.vx * dt60;
       this.y += this.vy * dt60;
-    } else if (this.type === "ghost") {
+    } else if (this.type === "ghost" || this.type === "sun_construct") {
       const now = Date.now();
       if (this.beamCharging) {
         this.beamChargeTimer += dt60;
@@ -1207,15 +1370,107 @@ class Enemy {
           this.beamCharging = false;
           this.beamChargeTimer = 0;
           this.lastFreezeBeamTime = now;
+          this.attackAnimTimer = 0.45;
           fireGhostProjectile(this.x, this.y, this.beamTargetAngle);
         }
-      } else if (!distracted && now - this.lastFreezeBeamTime > 3500 && dist < 240) {
+      } else if (!distracted && now - this.lastFreezeBeamTime > 3500 && dist < 290) {
         this.beamCharging = true;
         this.beamChargeTimer = 0;
         this.beamTargetAngle = Math.atan2(dy, dx);
       } else {
         this.x += this.vx * dt60;
         this.y += this.vy * dt60;
+      }
+    } else if (this.type === "miller") {
+      this.x += this.vx * dt60;
+      this.y += this.vy * dt60;
+      this.specialCooldown -= dtSeconds;
+      if (this.specialCooldown <= 0) {
+        this.specialCooldown = 3.2;
+        this.attackAnimTimer = 0.55;
+        const slamX = Math.max(80, Math.min(canvas.width - 80, player.x));
+        const slamY = Math.max(getPlayfieldMinY(40), Math.min(canvas.height - 60, player.y));
+        executeApeSlam(slamX, slamY, 95);
+        if (enemies.length < 18) {
+          enemies.push(new Enemy(this.x + (Math.random() * 70 - 35), this.y + 25, "ogham_husk"));
+        }
+        particleEffects.push({ x: this.x, y: this.y - 45, text: "TAX AUDIT CLEAVER!", color: "#fbbf24", age: 0, maxAge: 55 });
+      }
+    } else if (this.type === "geonor") {
+      if (this.phase === 1 && this.hp <= this.maxHp * 0.5) {
+        this.phase = 2;
+        this.enraged = true;
+        this.speed *= 1.28;
+        this.bossPhaseLabel = "PHASE 2 • ETERNAL WOLF-MIST";
+        triggerCameraShake(26, 18);
+        if (window.Engine25D) Engine25D.spawnVfx("chaos_nova", this.x, this.y, { scale: 2.8 });
+        particleEffects.push({ x: this.x, y: this.y - 55, text: "ETERNAL WOLF-MIST AWAKENS!", color: "#69d4cf", age: 0, maxAge: 90 });
+        for (let w = 0; w < 3; w++) {
+          enemies.push(new Enemy(this.x + (w - 1) * 65, Math.max(getPlayfieldMinY(25), this.y + 35), "briar_stalker"));
+        }
+      }
+      this.x += this.vx * dt60;
+      this.y += this.vy * dt60;
+      this.specialCooldown -= dtSeconds;
+      if (this.specialCooldown <= 0) {
+        this.specialCooldown = this.phase === 2 ? 2.1 : 2.9;
+        this.attackAnimTimer = 0.55;
+        const ang = Math.atan2(dy, dx);
+        this.x += Math.cos(ang) * 46;
+        this.y += Math.sin(ang) * 46;
+        executeApeSlam(player.x, player.y, this.phase === 2 ? 120 : 100);
+        const bolts = this.phase === 2 ? 6 : 3;
+        for (let b = 0; b < bolts; b++) {
+          const bAng = ang - 0.55 + (b / Math.max(1, bolts - 1)) * 1.1;
+          fireGhostProjectile(this.x, this.y, bAng);
+        }
+      }
+    } else if (this.type === "rathbreaker") {
+      this.x += this.vx * dt60;
+      this.y += this.vy * dt60;
+      this.specialCooldown -= dtSeconds;
+      if (this.specialCooldown <= 0) {
+        this.specialCooldown = 2.6;
+        this.attackAnimTimer = 0.5;
+        const ang = Math.atan2(dy, dx);
+        for (let k = -1; k <= 1; k++) {
+          enemyProjectiles.push(new EnemyProjectile(this.x, this.y, Math.cos(ang + k * 0.25) * 4.1, Math.sin(ang + k * 0.25) * 4.1, "#f78c59", 14, 9));
+        }
+        if (enemies.length < 20) {
+          enemies.push(new Enemy(Math.max(40, this.x - 45), this.y + 20, "vastiri_raider"));
+        }
+        particleEffects.push({ x: this.x, y: this.y - 45, text: "HYENA VOLLEY!", color: "#f78c59", age: 0, maxAge: 50 });
+      }
+    } else if (this.type === "jamanra") {
+      if (this.phase === 1 && this.hp <= this.maxHp * 0.5) {
+        this.phase = 2;
+        this.enraged = true;
+        sandstormActive = true;
+        sandstormTickTimer = 0.5;
+        wardBeacon = {
+          x: Math.max(260, Math.min(canvas.width - 260, player.x)),
+          y: Math.max(220, Math.min(canvas.height - 160, player.y)),
+          radius: 135,
+          moveTimer: 8.5
+        };
+        this.bossPhaseLabel = "PHASE 2 • VASTIRI SANDSTORM (SEEK WARD!)";
+        triggerCameraShake(32, 20);
+        if (window.Engine25D) Engine25D.spawnVfx("sandstorm_vortex", this.x, this.y, { scale: 3.0 });
+        particleEffects.push({ x: canvas.width / 2, y: 150, text: "VASTIRI SANDSTORM! STAND IN HOODED ONE'S WARD!", color: "#ffe07d", age: 0, maxAge: 110 });
+      }
+      this.x += this.vx * dt60;
+      this.y += this.vy * dt60;
+      this.specialCooldown -= dtSeconds;
+      if (this.specialCooldown <= 0) {
+        this.specialCooldown = this.phase === 2 ? 2.0 : 2.7;
+        this.attackAnimTimer = 0.6;
+        if (window.Engine25D) Engine25D.spawnVfx("sandstorm_vortex", player.x, player.y, { scale: 2.2 });
+        executeApeSlam(player.x, player.y, this.phase === 2 ? 125 : 105);
+        const bolts = this.phase === 2 ? 8 : 5;
+        for (let b = 0; b < bolts; b++) {
+          const bAng = (b / bolts) * Math.PI * 2 + this.animTime;
+          enemyProjectiles.push(new EnemyProjectile(this.x, this.y, Math.cos(bAng) * 3.4, Math.sin(bAng) * 3.4, "#ffe07d", 15, 8));
+        }
       }
     } else if (this.type === "ape") {
       const now = Date.now();
@@ -1975,9 +2230,7 @@ class Enemy {
         
         // Edge clamping
         this.x = Math.max(this.radius, Math.min(canvas.width - this.radius, this.x));
-        const forestLoaded = forestBgFrames.length > 0 && forestBgFrames[0].complete && forestBgFrames[0].naturalWidth > 0;
-        const minY = forestLoaded ? 360 + this.radius : this.radius;
-        this.y = Math.max(minY, Math.min(canvas.height - this.radius, this.y));
+        this.y = Math.max(getPlayfieldMinY(this.radius), Math.min(canvas.height - this.radius, this.y));
         
         // Hop bounce offset for comical hopping animation
         this.bounceY = Math.abs(Math.sin(this.bankerTimer * 0.3)) * 14;
@@ -2004,11 +2257,10 @@ class Enemy {
       }
     }
 
-    // Constrain normal enemies to the active playfield bounds if forest is loaded
+    // Constrain normal enemies to the active playfield bounds
     if (this.type !== "ape" && !this.isDead) {
-      const forestLoaded = forestBgFrames.length > 0 && forestBgFrames[0].complete && forestBgFrames[0].naturalWidth > 0;
-      const minY = forestLoaded ? 360 + this.radius : this.radius;
-      this.y = Math.max(minY, Math.min(canvas.height - this.radius, this.y));
+      this.x = Math.max(this.radius, Math.min(canvas.width - this.radius, this.x));
+      this.y = Math.max(getPlayfieldMinY(this.radius), Math.min(canvas.height - this.radius, this.y));
     }
   }
 
@@ -2016,7 +2268,7 @@ class Enemy {
     ctx.save();
 
     // Shadow 1.0 Stealth Detection Ring indicator
-    if (player.stealthTimer > 0 && !this.isDead && this.type !== "ape" && this.type !== "banker") {
+    if (player.stealthTimer > 0 && !this.isDead && !this.isBoss && this.type !== "banker") {
       ctx.save();
       ctx.beginPath();
       ctx.arc(this.x, this.y, 105, 0, Math.PI * 2);
@@ -2076,12 +2328,47 @@ class Enemy {
     }
     
     let drewSprite = false;
+    const cfg25d = ENEMY_SPRITE_25D[this.type];
+    if (cfg25d && window.Engine25D && Engine25D.hasActor(cfg25d.id)) {
+      const hitAge = this.lastHitTime ? Date.now() - this.lastHitTime : 9999;
+      let animName = "idle";
+      if (this.isDead) animName = "death";
+      else if (hitAge < 130) animName = "hit";
+      else if (this.attackAnimTimer > 0 || this.slamCharging || this.beamCharging) animName = "attack";
+      else if (Math.hypot(this.vx, this.vy) > 0.12) animName = "walk";
+
+      const alphaVal = (this.isDead && this.deathTimer < 14) ? Math.max(0, Math.min(1, this.deathTimer / 14)) : 1;
+      const drawY = this.y - (this.bounceY || 0) - (this.leapArcY || 0);
+      const auraCol = this.isBoss
+        ? (this.type === "geonor" ? "rgba(105, 212, 207, 0.35)" : "rgba(255, 210, 87, 0.35)")
+        : (this.isElite ? "rgba(250, 204, 21, 0.25)" : null);
+
+      drewSprite = Engine25D.drawActor(
+        ctx,
+        cfg25d.id,
+        animName,
+        this.dir4 || "S",
+        this.isDead ? this.deathAnimTime : this.animTime,
+        this.x,
+        drawY,
+        cfg25d.scale,
+        {
+          holdLastFrame: this.isDead,
+          alpha: alphaVal,
+          auraColor: auraCol,
+          hitFlash: hitAge < 110 ? 0.85 : 0
+        }
+      );
+    }
+
     let img = null;
-    if (this.type === "spider") img = EnemySprites.spider;
-    else if (this.type === "ghost") img = EnemySprites.ghost;
-    else if (this.type === "zombie") img = EnemySprites.zombie;
+    if (!drewSprite) {
+      if (this.type === "spider" || this.type === "briar_stalker") img = EnemySprites.spider;
+      else if (this.type === "ghost" || this.type === "sun_construct") img = EnemySprites.ghost;
+      else if (this.type === "zombie" || this.type === "ogham_husk") img = EnemySprites.zombie;
+    }
     
-    const isStandardMob = (this.type === "spider" || this.type === "ghost" || this.type === "zombie");
+    const isStandardMob = !drewSprite && (this.type === "spider" || this.type === "ghost" || this.type === "zombie" || this.type === "briar_stalker" || this.type === "sun_construct" || this.type === "ogham_husk");
     
     if (isStandardMob && img && img.complete && img.naturalWidth > 0) {
       const cols = 8;
@@ -2274,7 +2561,7 @@ class Enemy {
     }
     
     // Draw charging indicator lines
-    if (this.type === "ghost" && this.beamCharging) {
+    if ((this.type === "ghost" || this.type === "sun_construct") && this.beamCharging) {
       ctx.save();
       // Use a dashed line to make it look like a targeting guide, not a laser beam!
       ctx.setLineDash([4, 4]);
@@ -2332,7 +2619,7 @@ class Enemy {
       const drawY = this.y - (this.bounceY || 0);
       const faceDir = (this.vx || 0) >= 0 ? 1 : -1;
       
-      if (img && img.complete && img.naturalWidth > 0) {
+      if (!drewSprite && img && img.complete && img.naturalWidth > 0) {
         const cols = 8;
         const rows = 4;
         const frameW = img.naturalWidth / cols;
@@ -2391,7 +2678,7 @@ class Enemy {
         }
         ctx.restore();
         
-      } else {
+      } else if (!drewSprite) {
         // Comical Vector placeholder fallback (in case image is still loading)
         ctx.beginPath();
         ctx.rect(this.x - 10, drawY - 17, 20, 34);
@@ -2424,31 +2711,38 @@ class Enemy {
       ctx.fillStyle = "#10b981"; // Healthy reserves green
       ctx.fillRect(this.x - barW/2, this.y - this.radius - 12, barW * pct, barH);
     }
-    else if (this.type === "zealot") {
-      // Vaal Blood Zealot custom pixel-gothic silhouette
-      ctx.beginPath();
-      ctx.ellipse(this.x, this.y + 22, 16, 6, 0, 0, Math.PI * 2);
-      ctx.fillStyle = "rgba(0,0,0,0.4)";
-      ctx.fill();
+    else if (this.type === "zealot" || this.type === "vastiri_raider") {
+      if (!drewSprite) {
+        // Vaal Blood Zealot custom pixel-gothic silhouette
+        ctx.beginPath();
+        ctx.ellipse(this.x, this.y + 22, 16, 6, 0, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(0,0,0,0.4)";
+        ctx.fill();
 
-      ctx.fillStyle = this.isDead ? "#450a0a" : "#7f1d1d";
-      ctx.strokeStyle = "#f87171";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(this.x, this.y - 24);
-      ctx.lineTo(this.x + 16, this.y + 16);
-      ctx.lineTo(this.x - 16, this.y + 16);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+        ctx.fillStyle = this.isDead ? "#450a0a" : "#7f1d1d";
+        ctx.strokeStyle = "#f87171";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(this.x, this.y - 24);
+        ctx.lineTo(this.x + 16, this.y + 16);
+        ctx.lineTo(this.x - 16, this.y + 16);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
 
-      ctx.beginPath();
-      ctx.arc(this.x, this.y - 16, 8, 0, Math.PI * 2);
-      ctx.fillStyle = "#1c1917";
-      ctx.fill();
-      ctx.fillStyle = "#ef4444";
-      ctx.fillRect(this.x - 4, this.y - 18, 2.5, 2.5);
-      ctx.fillRect(this.x + 1.5, this.y - 18, 2.5, 2.5);
+        ctx.beginPath();
+        ctx.arc(this.x, this.y - 16, 8, 0, Math.PI * 2);
+        ctx.fillStyle = "#1c1917";
+        ctx.fill();
+        ctx.fillStyle = "#ef4444";
+        ctx.fillRect(this.x - 4, this.y - 18, 2.5, 2.5);
+        ctx.fillRect(this.x + 1.5, this.y - 18, 2.5, 2.5);
+      }
+    } else if (this.isMiniBoss && !this.isDead) {
+      ctx.fillStyle = "#ffe07d";
+      ctx.font = "bold 9px Cinzel";
+      ctx.textAlign = "center";
+      ctx.fillText(this.bossTitle || "MINI-BOSS", this.x, this.y - this.radius - 14);
     }
     
     ctx.restore();
@@ -2691,6 +2985,9 @@ function fireGhostProjectile(x, y, angle) {
 
 // Ape Pillar of Doom Slam
 function executeApeSlam(tx, ty, radius = 120) {
+  if (window.Engine25D) {
+    Engine25D.spawnVfx("boss_slam", tx, ty, { scale: Math.max(1.6, radius / 42) });
+  }
   // Shockwave particle - expands dynamically and is dodge-rollable!
   particleEffects.push({
     isSlamRing: true,
@@ -4348,16 +4645,23 @@ function executePlayerAutoShooting() {
       }
     });
     if (hitMelee) {
-      particleEffects.push({
-        isSlashArc: true,
-        x: player.x,
-        y: player.y,
-        angle,
-        radius: slashRadius * 0.72,
-        color: "#34d399",
-        age: 0,
-        maxAge: 10
-      });
+      if (window.Engine25D) {
+        Engine25D.spawnVfx("dagger_slash", player.x + Math.cos(angle) * 28, player.y + Math.sin(angle) * 28, {
+          scale: 2.0 * (player.aoeScale || 1),
+          rotation: angle
+        });
+      } else {
+        particleEffects.push({
+          isSlashArc: true,
+          x: player.x,
+          y: player.y,
+          angle,
+          radius: slashRadius * 0.72,
+          color: "#34d399",
+          age: 0,
+          maxAge: 10
+        });
+      }
     }
     if (!gameMuted) playLootClickAudio();
   } else if (player.class === "Witch") {
@@ -4419,38 +4723,32 @@ function executePlayerAutoShooting() {
 
 // Spawner rules
 function getEnemyTypesForWave(w) {
-  const bossWaves = [8, 18, 30, 44, 60, 78, 98];
-  let prevBoss = 0;
-  let nextBoss = 8;
+  if (w <= 1) return ["ogham_husk"];
+  if (w === 2) return ["ogham_husk", "briar_stalker"];
+  if (w <= 5) return ["ogham_husk", "briar_stalker", "ghost"];
+  if (w === 6) return ["vastiri_raider", "ogham_husk"];
+  if (w <= 10) return ["vastiri_raider", "sun_construct", "zealot"];
+  // Endless Atlas W11+ mixes Act 1 & Act 2 rosters!
+  return ["ogham_husk", "briar_stalker", "vastiri_raider", "sun_construct", "zealot"];
+}
 
-  for (let i = 0; i < bossWaves.length; i++) {
-    if (w < bossWaves[i]) {
-      nextBoss = bossWaves[i];
-      if (i > 0) prevBoss = bossWaves[i - 1];
-      break;
-    }
-  }
-  if (w >= bossWaves[bossWaves.length - 1]) {
-    prevBoss = bossWaves[bossWaves.length - 1];
-    nextBoss = prevBoss + 20;
-  }
-
-  const L = nextBoss - prevBoss;
-  const fraction = (w - prevBoss) / L;
-
-  if (fraction <= 0.30) {
-    return w >= 5 ? ["zombie", "zealot"] : ["zombie"];
-  } else if (fraction <= 0.65) {
-    return w >= 5 ? ["zombie", "spider", "zealot"] : ["zombie", "spider"];
-  } else {
-    return w >= 5 ? ["zombie", "spider", "ghost", "zealot"] : ["zombie", "spider", "ghost"];
-  }
+function spawnCampaignBossEntity(type) {
+  const spawnX = canvas.width / 2;
+  const spawnY = Math.max(getPlayfieldMinY(60), 265);
+  const boss = new Enemy(spawnX, type === "ape" ? -350 : spawnY, type);
+  enemies.push(boss);
+  activeBossEntity = boss;
+  activeApeBoss = boss;
+  return boss;
 }
 
 function handleEnemySpawning() {
   const now = Date.now();
 
-  if (activeApeBoss) {
+  if (activeBossEntity && (!activeBossEntity.active || activeBossEntity.isDead)) {
+    activeBossEntity = null;
+  }
+  if (activeBossEntity || activeApeBoss) {
     lastWaveSpawnTime = now;
     return;
   }
@@ -4458,8 +4756,12 @@ function handleEnemySpawning() {
   if (now - lastWaveSpawnTime > 14000) {
     lastWaveSpawnTime = now;
 
+    if (wave <= 5) currentAct = 1;
+    else if (wave <= 10) currentAct = 2;
+    else currentAct = ((Math.floor((wave - 1) / 5) % 2) === 0) ? 1 : 2;
+
     const count = baseEnemyCount + Math.floor(wave * 1.35 + Math.pow(wave, 1.25) * 0.55);
-    const forestLoaded = forestBgFrames.length > 0 && forestBgFrames[0].complete && forestBgFrames[0].naturalWidth > 0;
+    const minBorderY = getPlayfieldMinY(24);
     const allowedTypes = getEnemyTypesForWave(wave);
 
     let elitesSpawned = 0;
@@ -4469,17 +4771,17 @@ function handleEnemySpawning() {
       let sx, sy;
       const border = Math.floor(Math.random() * 4);
       if (border === 0) {
-        sx = Math.random() * canvas.width;
-        sy = forestLoaded ? 360 + 55 : -20;
+        sx = 60 + Math.random() * (canvas.width - 120);
+        sy = minBorderY;
       } else if (border === 1) {
         sx = canvas.width + 20;
-        sy = forestLoaded ? 360 + 65 + Math.random() * (canvas.height - 360 - 130) : Math.random() * canvas.height;
+        sy = minBorderY + Math.random() * (canvas.height - minBorderY - 50);
       } else if (border === 2) {
-        sx = Math.random() * canvas.width;
+        sx = 60 + Math.random() * (canvas.width - 120);
         sy = canvas.height + 20;
       } else {
         sx = -20;
-        sy = forestLoaded ? 360 + 65 + Math.random() * (canvas.height - 360 - 130) : Math.random() * canvas.height;
+        sy = minBorderY + Math.random() * (canvas.height - minBorderY - 50);
       }
 
       const type = allowedTypes[Math.floor(Math.random() * allowedTypes.length)];
@@ -4494,22 +4796,40 @@ function handleEnemySpawning() {
       const f = factions[Math.floor(Math.random() * factions.length)];
       shrines.push({
         x: 240 + Math.random() * 1120,
-        y: 440 + Math.random() * 340,
+        y: Math.max(minBorderY + 40, 260) + Math.random() * 420,
         faction: f,
         radius: 26,
         age: 0
       });
     }
 
-    // Spawn Boss Chieftain Ape!
-    const bossWaves = [8, 18, 30, 44, 60, 78, 98];
-    if (bossWaves.includes(wave) && !activeApeBoss) {
-      activeApeBoss = new Enemy(canvas.width / 2, -350, "ape");
-      enemies.push(activeApeBoss);
+    // Campaign Boss & Mini-Boss progression (Act 1 -> Act 2 -> Endless Atlas)
+    if (wave === 3) {
+      spawnCampaignBossEntity("miller");
+      particleEffects.push({ x: canvas.width / 2, y: 120, text: "MINI-BOSS: THE BLOATED TAX-MILLER!", color: "#ffe07d", age: 0, maxAge: 110 });
+    } else if (wave === 5) {
+      spawnCampaignBossEntity("geonor");
+      particleEffects.push({ x: canvas.width / 2, y: 120, text: "ACT I BOSS: COUNT GEONOR, THE PUTRID WOLF!", color: "#69d4cf", age: 0, maxAge: 120 });
+      playCampaignCutscene("act1_boss_geonor");
+    } else if (wave === 8) {
+      spawnCampaignBossEntity("rathbreaker");
+      particleEffects.push({ x: canvas.width / 2, y: 120, text: "MINI-BOSS: HYENA-LORD RATHBREAKER!", color: "#f78c59", age: 0, maxAge: 110 });
+    } else if (wave === 10) {
+      spawnCampaignBossEntity("jamanra");
+      lightningPylons = [
+        { x: 460, y: 340, hp: 220 + selectedWaystoneTier * 70, maxHp: 220 + selectedWaystoneTier * 70, radius: 28 },
+        { x: 1140, y: 340, hp: 220 + selectedWaystoneTier * 70, maxHp: 220 + selectedWaystoneTier * 70, radius: 28 }
+      ];
+      particleEffects.push({ x: canvas.width / 2, y: 120, text: "ACT II BOSS: JAMANRA! SHATTER THE LIGHTNING PYLONS!", color: "#ffe07d", age: 0, maxAge: 130 });
+      playCampaignCutscene("act2_boss_jamanra");
+    } else if (wave >= 15 && wave % 5 === 0) {
+      const cycle = (Math.floor((wave - 15) / 5)) % 3;
+      const bossType = cycle === 0 ? "ape" : cycle === 1 ? "geonor" : "jamanra";
+      spawnCampaignBossEntity(bossType);
       particleEffects.push({
         x: canvas.width / 2,
         y: 120,
-        text: "🚨 WARNING: OLE-APE BOSS SPAWNED! SLAM INCOMING!",
+        text: `ENDLESS PINNACLE BOSS WAVE ${wave}!`,
         color: "#dc2626",
         age: 0,
         maxAge: 100
@@ -4518,15 +4838,15 @@ function handleEnemySpawning() {
 
     // Spawn Guild Banker Creg!
     const hasBanker = enemies.some(e => e.type === "banker");
-    if (guildBankerUnlocked && !hasBanker && Math.random() < 0.12 && wave >= 2) {
+    if (guildBankerUnlocked && !hasBanker && Math.random() < 0.14 && wave >= 2) {
       const border = Math.floor(Math.random() * 4);
       let sx = border === 1 ? canvas.width + 20 : border === 3 ? -20 : Math.random() * canvas.width;
-      let sy = border === 0 ? (forestLoaded ? 360 + 65 : -20) : border === 2 ? canvas.height + 20 : (forestLoaded ? 360 + 65 + Math.random() * 380 : Math.random() * canvas.height);
+      let sy = border === 0 ? minBorderY : border === 2 ? canvas.height + 20 : (minBorderY + Math.random() * (canvas.height - minBorderY - 50));
       enemies.push(new Enemy(sx, sy, "banker"));
       particleEffects.push({
         x: canvas.width / 2,
         y: 100,
-        text: "🚨 CREG THE GUILD BANKER HAS SPAWNED! CHASE HIM!",
+        text: "CREG THE GUILD BANKER HAS SPAWNED! CHASE HIM!",
         color: "#fbbf24",
         age: 0,
         maxAge: 130
@@ -4538,6 +4858,7 @@ function handleEnemySpawning() {
     wave++;
     const waveEl = document.getElementById("gameWaveText");
     if (waveEl) waveEl.textContent = wave - 1;
+    syncBossHudBanner();
   }
 }
 
@@ -4567,8 +4888,14 @@ function applyDamageToEnemy(e, rawAmount, opts = {}) {
   if (!e || !e.active || e.isDead) return;
   let dmg = rawAmount;
   if (e.despairTimer > 0) dmg *= 1.25;
+  if (e.type === "jamanra" && lightningPylons.length > 0) dmg *= 0.55;
   if (opts.appliesDespair) e.despairTimer = 4.0;
   dmg = Math.round(dmg * 10) / 10;
+
+  if (opts.isCrit && window.Engine25D) {
+    Engine25D.spawnVfx("hit_spark", e.x, e.y - 16, { scale: 1.35 });
+    hitStopTimer = Math.max(hitStopTimer, 0.022);
+  }
 
   if (e.type === "ape") {
     if (e.isEnrageCasting) return;
@@ -4686,14 +5013,45 @@ function handleEnemyKilled(e) {
   }
 
   e.isDead = true;
-  e.deathTimer = e.type === "ape" ? 60 : e.type === "spider" ? 42 : 28;
+  e.deathTimer = e.isBoss ? 65 : (e.type === "spider" || e.type === "briar_stalker") ? 42 : 30;
   e.vx = 0;
   e.vy = 0;
 
-  if (e.type === "ape") {
-    activeApeBoss = null;
+  if (e === activeBossEntity || e === activeApeBoss || e.isBoss) {
+    if (e === activeBossEntity) activeBossEntity = null;
+    if (e === activeApeBoss) activeApeBoss = null;
     runStats.bossesSlain++;
     dropWeaponFromKill(e.x, e.y, "boss");
+    hitStopTimer = 0.05;
+
+    if (e.type === "geonor") {
+      currentAct = 2;
+      if (!runRelics.frostSignet) {
+        runRelics.frostSignet = true;
+        player.critChance = Math.min(0.85, player.critChance + 0.12);
+        player.speed = Math.round(player.speed * 1.1 * 100) / 100;
+      }
+      particleEffects.push({ x: e.x, y: e.y - 36, text: "RELIC: GEONOR'S FROST-SIGNET (+12% CRIT, +10% SPD)", color: "#69d4cf", age: 0, maxAge: 140 });
+      recordCampaignUnlock({ act1Cleared: true, bossId: "count_geonor", relic: "frost_signet" });
+      playCampaignCutscene("act2_intro");
+    } else if (e.type === "jamanra") {
+      sandstormActive = false;
+      wardBeacon = null;
+      lightningPylons = [];
+      if (!runRelics.stormCore) {
+        runRelics.stormCore = true;
+        player.damage = Math.round(player.damage * 1.2 * 10) / 10;
+        player.extraChain = (player.extraChain || 0) + 1;
+      }
+      particleEffects.push({ x: e.x, y: e.y - 36, text: "RELIC: JAMANRA'S STORM-CORE (+20% DMG, +1 CHAIN)", color: "#ffe07d", age: 0, maxAge: 150 });
+      recordCampaignUnlock({ act2Cleared: true, bossId: "jamanra", relic: "storm_core" });
+      playCampaignCutscene("act2_victory");
+    } else if (e.type === "miller") {
+      recordCampaignUnlock({ bossId: "bloated_miller" });
+    } else if (e.type === "rathbreaker") {
+      recordCampaignUnlock({ bossId: "rathbreaker" });
+    }
+    syncBossHudBanner();
   } else if (e.isElite) {
     dropWeaponFromKill(e.x, e.y, "elite");
   }
@@ -4909,9 +5267,43 @@ function processGamePhysics() {
   }
 
   player.x = Math.max(player.radius, Math.min(canvas.width - player.radius, player.x));
-  const forestLoaded = forestBgFrames.length > 0 && forestBgFrames[0].complete && forestBgFrames[0].naturalWidth > 0;
-  const minY = forestLoaded ? 360 + player.radius : player.radius;
-  player.y = Math.max(minY, Math.min(canvas.height - player.radius, player.y));
+  player.y = Math.max(getPlayfieldMinY(player.radius), Math.min(canvas.height - player.radius, player.y));
+
+  // Soft 2.5D Environment Prop collision push-out (trees, braziers, pillars)
+  if (window.Engine25D) {
+    Engine25D.updateVfx(dtSeconds);
+    const props = Engine25D.getPropsForAct(currentAct);
+    for (let i = 0; i < props.length; i++) {
+      const pr = props[i];
+      const pdx = player.x - pr.x;
+      const pdy = player.y - pr.y;
+      const pdist = Math.hypot(pdx, pdy);
+      const minD = player.radius + 18;
+      if (pdist > 0.1 && pdist < minD) {
+        player.x += (pdx / pdist) * (minD - pdist);
+        player.y += (pdy / pdist) * (minD - pdist);
+      }
+    }
+  }
+
+  // Jamanra Act 2 Phase 2: Moving Hooded One's Ward Beacon & Sandstorm Damage
+  if (sandstormActive && wardBeacon) {
+    wardBeacon.moveTimer -= dtSeconds;
+    if (wardBeacon.moveTimer <= 0) {
+      wardBeacon.moveTimer = 8.5;
+      wardBeacon.x = 260 + Math.random() * (canvas.width - 520);
+      wardBeacon.y = 220 + Math.random() * (canvas.height - 380);
+      particleEffects.push({ x: wardBeacon.x, y: wardBeacon.y - 30, text: "WARD BEACON SHIFTED!", color: "#a8f5e8", age: 0, maxAge: 70 });
+    }
+    const distToWard = Math.hypot(player.x - wardBeacon.x, player.y - wardBeacon.y);
+    if (distToWard > wardBeacon.radius && !player.isRolling && player.invulnTimer <= 0 && player.hp > 0) {
+      sandstormTickTimer -= dtSeconds;
+      if (sandstormTickTimer <= 0) {
+        sandstormTickTimer = 0.95;
+        applyPlayerDamage(4, "SANDSTORM -4");
+      }
+    }
+  }
 
   // Poison damage over time ticking
   if (player.poisonRemaining > 0 && player.hp > 0) {
@@ -4995,8 +5387,23 @@ function processGamePhysics() {
   });
   particleEffects = particleEffects.filter(p => p.age < p.maxAge);
 
-  // 1. PROJECTILE VS ENEMY COLLISIONS
+  // 1. PROJECTILE VS ENEMY & PYLON COLLISIONS
   projectiles.forEach(p => {
+    for (let k = lightningPylons.length - 1; k >= 0; k--) {
+      const py = lightningPylons[k];
+      if (!p.active || p.hitEnemyIds.has(py)) continue;
+      if (Math.hypot(p.x - py.x, p.y - py.y) < p.radius + py.radius) {
+        p.hitEnemyIds.add(py);
+        py.hp -= p.damage;
+        if (window.Engine25D) Engine25D.spawnVfx("hit_spark", py.x, py.y - 12, { scale: 1.4 });
+        if (py.hp <= 0) {
+          lightningPylons.splice(k, 1);
+          particleEffects.push({ x: py.x, y: py.y - 25, text: "PYLON SHATTERED! SHIELD BROKEN!", color: "#ffe07d", age: 0, maxAge: 85 });
+        }
+        if (p.pierceCount > 0) p.pierceCount--;
+        else p.active = false;
+      }
+    }
     enemies.forEach(e => {
       if (!p.active || !e.active || e.isDead || p.hitEnemyIds.has(e)) return;
       if (Math.hypot(p.x - e.x, p.y - e.y) < p.radius + e.radius) {
@@ -5185,6 +5592,7 @@ window.onGuildProfileAuthenticated = function () {
 
 function handlePlayerDeath() {
   currentGameState = GameState.GAMEOVER;
+  syncBossHudBanner();
   
   // Calculate and apply death tax immediately
   const taxedDetails = applyDeathTax();
@@ -5242,6 +5650,9 @@ function drawGamePlayScreen() {
   const bgOffsetX = -(player.x - 800) * 0.06;
   const bgOffsetY = -(player.y - 450) * 0.06;
 
+  if (window.Engine25D) {
+    Engine25D.drawArenaFloor(ctx, canvas, currentAct, performance.now() / 1000);
+  } else {
   let forestBgActive = false;
 
   // 1. Far Background Matte Painting (Animated sequence of 8 frames)
@@ -5439,6 +5850,38 @@ function drawGamePlayScreen() {
       }
     }
   }
+  }
+
+  // 1.7 Render Act 2 Jamanra Boss Mechanics (Hooded One's Ward Beacon & Lightning Pylon Tethers)
+  if (sandstormActive && wardBeacon) {
+    ctx.save();
+    const pulse = 1 + Math.sin(performance.now() * 0.008) * 0.05;
+    ctx.beginPath();
+    ctx.arc(wardBeacon.x, wardBeacon.y, wardBeacon.radius * pulse, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(105, 212, 207, 0.16)";
+    ctx.strokeStyle = "#a8f5e8";
+    ctx.lineWidth = 3;
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#a8f5e8";
+    ctx.font = "bold 10px Cinzel";
+    ctx.textAlign = "center";
+    ctx.fillText("HOODED ONE'S WARD (SAFE)", wardBeacon.x, wardBeacon.y - wardBeacon.radius - 8);
+    ctx.restore();
+  }
+  if (lightningPylons.length > 0 && activeBossEntity && activeBossEntity.type === "jamanra") {
+    ctx.save();
+    lightningPylons.forEach(py => {
+      ctx.beginPath();
+      ctx.moveTo(py.x, py.y - 16);
+      ctx.lineTo(activeBossEntity.x, activeBossEntity.y - 24);
+      ctx.strokeStyle = "rgba(255, 224, 125, 0.65)";
+      ctx.lineWidth = 3;
+      ctx.setLineDash([8, 6]);
+      ctx.stroke();
+    });
+    ctx.restore();
+  }
 
   // 1.8 Render Conqueror Shrines, Vaal Blood Runes, Dormant Traps & XP Soul Shards
   shrines.forEach(s => {
@@ -5497,30 +5940,68 @@ function drawGamePlayScreen() {
   // 2. Render Ground loot items
   groundLoot.forEach(l => l.draw());
 
-  // 2.5 Render Spectral Shades (Shadow clones)
-  shades.forEach(sh => {
-    ctx.save();
-    ctx.globalAlpha = Math.min(0.65, sh.life);
-    const shImg = PlayerSprites.shadow;
-    if (shImg && shImg.complete && shImg.naturalWidth > 0) {
-      const fw = shImg.naturalWidth / 8;
-      const fh = shImg.naturalHeight / 7;
-      ctx.drawImage(shImg, 0, 5 * fh, fw, fh, sh.x - 42, sh.y - 40, 84, 84 * (fh / fw));
-    } else {
-      ctx.beginPath();
-      ctx.arc(sh.x, sh.y, 20, 0, Math.PI * 2);
-      ctx.fillStyle = "rgba(168, 85, 247, 0.55)";
-      ctx.fill();
-    }
-    ctx.fillStyle = "#e879f9";
-    ctx.font = "bold 8px Cinzel";
-    ctx.textAlign = "center";
-    ctx.fillText("SHADE", sh.x, sh.y - 36);
-    ctx.restore();
+  // 2.5 Y-Sorted Painter's Depth Pass: 2.5D Props, Lightning Pylons, Enemies, Shades & Player
+  const drawQueue = [];
+  if (window.Engine25D) {
+    Engine25D.getPropsForAct(currentAct).forEach(pr => {
+      drawQueue.push({ sortY: pr.y, draw: () => Engine25D.drawProp(ctx, pr) });
+    });
+  }
+  lightningPylons.forEach(py => {
+    drawQueue.push({
+      sortY: py.y,
+      draw: () => {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(py.x, py.y, py.radius, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(255, 210, 87, 0.25)";
+        ctx.strokeStyle = "#ffe07d";
+        ctx.lineWidth = 3;
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#ffe07d";
+        ctx.font = "bold 9px Cinzel";
+        ctx.textAlign = "center";
+        ctx.fillText(`LIGHTNING PYLON (${Math.max(0, Math.ceil(py.hp))})`, py.x, py.y - py.radius - 8);
+        ctx.restore();
+      }
+    });
   });
-
-  // 3. Render enemies
-  enemies.forEach(e => e.draw());
+  shades.forEach(sh => {
+    drawQueue.push({
+      sortY: sh.y,
+      draw: () => {
+        if (window.Engine25D && Engine25D.hasActor("hero_shadow")) {
+          Engine25D.drawActor(ctx, "hero_shadow", "attack", player.dir4 || "S", performance.now() / 1000, sh.x, sh.y, 1.85, {
+            alpha: Math.min(0.65, sh.life),
+            auraColor: "rgba(179, 134, 242, 0.35)"
+          });
+        } else {
+          ctx.save();
+          ctx.globalAlpha = Math.min(0.65, sh.life);
+          ctx.beginPath();
+          ctx.arc(sh.x, sh.y, 20, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(168, 85, 247, 0.55)";
+          ctx.fill();
+          ctx.restore();
+        }
+        ctx.save();
+        ctx.fillStyle = "#e879f9";
+        ctx.font = "bold 8px Cinzel";
+        ctx.textAlign = "center";
+        ctx.fillText("SHADE", sh.x, sh.y - 44);
+        ctx.restore();
+      }
+    });
+  });
+  enemies.forEach(e => {
+    drawQueue.push({ sortY: e.y, draw: () => e.draw() });
+  });
+  drawQueue.push({ sortY: player.y, draw: () => drawPlayerCharacter() });
+  drawQueue.sort((a, b) => a.sortY - b.sortY);
+  for (let i = 0; i < drawQueue.length; i++) {
+    drawQueue[i].draw();
+  }
 
   // 4. Render projectiles
   projectiles.forEach(p => p.draw());
@@ -5550,14 +6031,15 @@ function drawGamePlayScreen() {
     }
   }
 
-  // 5. Render Particle animations (dodge roll trails and wind leaves now render behind players!)
+  // 5. Render Particle animations & 2.5D VFX Sheets & Weather Atmosphere
   drawParticles();
+  if (window.Engine25D) {
+    Engine25D.drawVfx(ctx);
+    Engine25D.drawAtmosphereWeather(ctx, canvas, currentAct, dtSeconds, sandstormActive);
+  }
 
-  // 6. Render player Exile
-  drawPlayerCharacter();
-
-  // 6.5 Render Foreground Canopy Parallax Layer (anchored strictly at the top 200px, at 90% opacity)
-  if (canopyImg.complete && canopyImg.naturalWidth > 0) {
+  // 6.5 Render Foreground Canopy Parallax Layer only when legacy forest background is active
+  if (!window.Engine25D && canopyImg.complete && canopyImg.naturalWidth > 0) {
     const targetCanopyW = 2000;
     const canopyOffsetX = -(player.x - 800) * 0.20;
     const canopyDrawX = 800 - targetCanopyW / 2 + canopyOffsetX;
@@ -5568,8 +6050,9 @@ function drawGamePlayScreen() {
     ctx.restore();
   }
 
-  // 7. Render Epic Boss Health Bar if activeApeBoss is alive! (Repositioned to very bottom center, translucent 45% alpha)
-  if (activeApeBoss && activeApeBoss.hp > 0 && !activeApeBoss.isDead) {
+  // 7. Render fallback Boss Health Bar only if #bossHudBanner DOM element is missing
+  const bossBannerEl = document.getElementById("bossHudBanner");
+  if (!bossBannerEl && activeApeBoss && activeApeBoss.hp > 0 && !activeApeBoss.isDead) {
     ctx.save();
     ctx.globalAlpha = 0.45; // Sleek 45% translucent alpha overlay
     
@@ -5673,17 +6156,63 @@ function drawGamePlayScreen() {
 }
 
 function drawPlayerCharacter() {
-  if (Date.now() - player.lastShotTime < 150) {
-    const { enemy } = findNearestAliveEnemy(player.x, player.y);
+  const { enemy } = findNearestAliveEnemy(player.x, player.y);
+  let aimDx = player.vx;
+  let aimDy = player.vy;
+  if (Date.now() - player.lastShotTime < 180) {
     if (aimMode === "cursor") {
+      aimDx = mousePos.x - player.x;
+      aimDy = mousePos.y - player.y;
       player.facingRight = mousePos.x >= player.x;
     } else if (enemy) {
+      aimDx = enemy.x - player.x;
+      aimDy = enemy.y - player.y;
       player.facingRight = enemy.x > player.x;
     } else if (player.vx !== 0) {
       player.facingRight = player.vx > 0;
     }
   } else if (player.vx !== 0) {
     player.facingRight = player.vx > 0;
+  }
+
+  if (window.Engine25D) {
+    player.dir4 = Engine25D.vecToDir4(aimDx, aimDy, player.dir4 || "S");
+  }
+
+  const hero25dId = player.class === "Shadow" ? "hero_shadow" : player.class === "Witch" ? "hero_witch" : "hero_ranger";
+  let alphaMult = 1.0;
+  if (player.stealthTimer > 0) alphaMult = 0.55;
+  else if (player.invulnTimer > 0 && Math.floor(Date.now() / 55) % 2 === 0) alphaMult = 0.6;
+
+  if (window.Engine25D && Engine25D.hasActor(hero25dId)) {
+    let animName = "idle";
+    if (player.hp <= 0) animName = "death";
+    else if (Date.now() - player.lastShotTime < 180) animName = "attack";
+    else if (Math.abs(player.vx) > 0.1 || Math.abs(player.vy) > 0.1 || player.isRolling) animName = "walk";
+
+    const auraCol = player.stealthTimer > 0
+      ? "rgba(179, 134, 242, 0.42)"
+      : player.frozen
+        ? "rgba(105, 212, 207, 0.45)"
+        : null;
+
+    Engine25D.drawActor(
+      ctx,
+      hero25dId,
+      animName,
+      player.dir4 || "S",
+      performance.now() / 1000,
+      player.x,
+      player.y,
+      1.95,
+      {
+        alpha: alphaMult,
+        auraColor: auraCol,
+        holdLastFrame: player.hp <= 0,
+        hitFlash: player.invulnTimer > 0.35 ? 0.75 : 0
+      }
+    );
+    return;
   }
 
   ctx.save();
@@ -5939,6 +6468,7 @@ function drawHUD() {
   
   document.getElementById("gameXpBar").style.width = `${xpPct}%`;
   document.getElementById("gameXpText").textContent = `XP: Level ${player.level} (${Math.floor(xpPct)}%)`;
+  syncBossHudBanner();
 }
 
 function drawLevelUpScreen() {
@@ -6077,7 +6607,14 @@ function updateGame() {
     ctx.fillStyle = "rgba(0,0,0,0.85)";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
   } else if (currentGameState === GameState.PLAY) {
-    if (gamePaused) {
+    if (cutscenePlaying) {
+      drawGamePlayScreen();
+      drawHUD();
+    } else if (hitStopTimer > 0) {
+      hitStopTimer -= dtSeconds;
+      drawGamePlayScreen();
+      drawHUD();
+    } else if (gamePaused) {
       drawGamePlayScreen();
       drawHUD();
       drawPauseOverlay();
@@ -6162,6 +6699,14 @@ function resetGame() {
   delayedSlams = [];
   particleEffects = [];
   activeApeBoss = null;
+  activeBossEntity = null;
+  sandstormActive = false;
+  sandstormTickTimer = 0;
+  wardBeacon = null;
+  lightningPylons = [];
+  runRelics = { frostSignet: false, stormCore: false };
+  hitStopTimer = 0;
+  cutscenePlaying = false;
 
   runStats = {
     kills: 0,
@@ -6173,10 +6718,12 @@ function resetGame() {
     ascendancy: null
   };
   
-  // Wave state
-  wave = 1;
+  // Wave & Act state
+  currentAct = selectedStartingAct;
+  wave = selectedStartingAct === 2 ? 6 : 1;
   lastWaveSpawnTime = 0;
   document.getElementById("gameWaveText").textContent = wave;
+  syncBossHudBanner();
 
   // Stash clear
   playerStash = {
@@ -6237,6 +6784,14 @@ function resetGame() {
   } else {
     setRangerClass();
   }
+
+  if (selectedStartingAct === 2) {
+    player.level = 4;
+    player.damage = Math.round(player.damage * 1.35 * 10) / 10;
+    player.maxHp += 35;
+    player.hp = player.maxHp;
+    player.extraProjectiles = (player.extraProjectiles || 0) + 1;
+  }
   
   // Hide panels, start screen & instructions overlays
   document.getElementById("deathScreen").classList.add("hidden");
@@ -6269,12 +6824,20 @@ function resetGame() {
   initProceduralEyes();
   
   currentGameState = GameState.PLAY;
+  syncBossHudBanner();
   
   // Automatically collapse simulated server stock ticker on gameplay start
   try {
     collapseStockTickerOnStart();
   } catch (err) {
     console.log("Collapse stock ticker error:", err);
+  }
+
+  const qaWaveParam = parseInt(new URLSearchParams(window.location.search).get("qaWave") || "0", 10);
+  if (qaWaveParam > 0 && window.GLG_GAME_DEBUG) {
+    window.GLG_GAME_DEBUG.jumpToWave(qaWaveParam);
+  } else {
+    playCampaignCutscene(currentAct === 2 ? "act2_intro" : "act1_intro");
   }
 }
 
@@ -6371,11 +6934,15 @@ function triggerShadowShroudOrAmbush() {
     if (enemy) {
       const ang = Math.atan2(enemy.y - player.y, enemy.x - player.x);
       player.x = Math.max(player.radius, Math.min(canvas.width - player.radius, enemy.x - Math.cos(ang) * 28));
-      player.y = Math.max(380, Math.min(canvas.height - player.radius, enemy.y - Math.sin(ang) * 28));
+      player.y = Math.max(getPlayfieldMinY(player.radius), Math.min(canvas.height - player.radius, enemy.y - Math.sin(ang) * 28));
       player.invulnTimer = 0.5;
       const critRoll = rollDamageWithCrit(ambushDmg, true);
       applyDamageToEnemy(enemy, critRoll.amount, { isCrit: true, appliesPoison: true });
-      particleEffects.push({ isSlashArc: true, x: enemy.x, y: enemy.y, angle: ang, radius: 75, color: "#e879f9", age: 0, maxAge: 14 });
+      if (window.Engine25D) {
+        Engine25D.spawnVfx("dagger_slash", enemy.x, enemy.y, { scale: 2.3, rotation: ang });
+      } else {
+        particleEffects.push({ isSlashArc: true, x: enemy.x, y: enemy.y, angle: ang, radius: 75, color: "#e879f9", age: 0, maxAge: 14 });
+      }
     }
     particleEffects.push({ x: player.x, y: player.y - 22, text: "🗡️ AMBUSH STRIKE!", color: "#e879f9", age: 0, maxAge: 45 });
     triggerSequentialTrapCascade();
@@ -6428,6 +6995,9 @@ function triggerWitchBoneNova() {
       })
     );
   }
+  if (window.Engine25D) {
+    Engine25D.spawnVfx("chaos_nova", player.x, player.y, { scale: 2.6 * (player.aoeScale || 1) });
+  }
   particleEffects.push({ x: player.x, y: player.y - 20, text: "💀 BONE-CHAOS NOVA!", color: "#e879f9", age: 0, maxAge: 45 });
   if (!gameMuted) playSynthSpreadshotSound();
 }
@@ -6470,6 +7040,9 @@ function triggerPlayerSpreadshot() {
     );
   }
 
+  if (window.Engine25D) {
+    Engine25D.spawnVfx("arrow_volley", player.x + Math.cos(shotAngle) * 32, player.y + Math.sin(shotAngle) * 32, { scale: 2.2, rotation: shotAngle });
+  }
   particleEffects.push({ x: player.x, y: player.y - 18, text: "🏹 SPREADSHOT!", color: "#f59e0b", age: 0, maxAge: 40 });
   if (!gameMuted) try { playSynthSpreadshotSound(); } catch (_) {}
 }
@@ -6900,6 +7473,56 @@ function initGameEngine() {
       selectedWaystoneTier = Math.max(1, Math.min(5, parseInt(btn.getAttribute("data-tier") || "1", 10)));
     });
   });
+
+  const actBtns = document.querySelectorAll("#actSelectorBar .waystone-pill");
+  actBtns.forEach(btn => {
+    btn.addEventListener("click", () => {
+      actBtns.forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      selectedStartingAct = parseInt(btn.getAttribute("data-act") || "1", 10) === 2 ? 2 : 1;
+    });
+  });
+
+  const chkCut = document.getElementById("chkEnableCutscenes");
+  if (chkCut) {
+    cutscenesEnabled = chkCut.checked;
+    chkCut.addEventListener("change", () => {
+      cutscenesEnabled = chkCut.checked;
+    });
+  }
+
+  window.GLG_GAME_DEBUG = {
+    triggerCutscene: (id) => playCampaignCutscene(id),
+    jumpToWave: (targetWave) => {
+      const w = Math.max(1, parseInt(targetWave || "1", 10));
+      enemies = [];
+      enemyProjectiles = [];
+      activeBossEntity = null;
+      activeApeBoss = null;
+      sandstormActive = false;
+      wardBeacon = null;
+      lightningPylons = [];
+      currentAct = w >= 6 ? 2 : 1;
+      wave = w;
+      lastWaveSpawnTime = 0;
+      handleEnemySpawning();
+      syncBossHudBanner();
+      return { act: currentAct, wave: wave - 1, boss: activeBossEntity ? activeBossEntity.type : null };
+    },
+    getState: () => ({
+      state: currentGameState,
+      act: currentAct,
+      wave,
+      hp: player.hp,
+      class: player.class,
+      boss: activeBossEntity ? activeBossEntity.type : null,
+      enemies: enemies.length,
+      sandstormActive,
+      pylons: lightningPylons.length,
+      cutscenePlaying,
+      relics: { ...runRelics }
+    })
+  };
 
   const btnAimMode = document.getElementById("btnToggleAimMode");
   if (btnAimMode) {

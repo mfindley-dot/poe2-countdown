@@ -1,0 +1,7 @@
+{
+  "id": "boss_slam",
+  "cellWidth": 64,
+  "cellHeight": 64,
+  "frames": 8,
+  "fps": 16
+}

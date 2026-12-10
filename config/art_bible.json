@@ -1,0 +1,46 @@
+{
+  "project": "Path of Looting 2 (Conquerors 2.5D)",
+  "version": "5.0",
+  "style": "Dark Gothic Fantasy 2.5D Action-Roguelite (Dead Cells x Hades x Path of Exile 2)",
+  "camera": {
+    "projection": "ORTHO",
+    "pitch_deg": 38.0,
+    "ppu": 32,
+    "directions": ["S", "W", "N", "E"],
+    "direction_angles_deg": {
+      "S": 0,
+      "W": 90,
+      "N": 180,
+      "E": 270
+    }
+  },
+  "lighting": {
+    "key_azimuth_deg": -35.0,
+    "key_elevation_deg": 55.0,
+    "toon_bands": 3,
+    "saturation_boost": 1.18
+  },
+  "pixel_rules": {
+    "filter_size": 0.01,
+    "taa_samples": 1,
+    "binary_alpha_threshold": 128,
+    "outline_mode": "4_connected_sel_out",
+    "outline_color": "#14101c",
+    "hero_cell": [64, 64],
+    "mob_cell": [64, 64],
+    "boss_cell": [96, 96],
+    "vfx_cell": [64, 64],
+    "env_tile": [64, 64],
+    "env_prop": [64, 96],
+    "pivot": [0.5, 0.88]
+  },
+  "animations": {
+    "idle": { "frames": 4, "fps": 6 },
+    "walk": { "frames": 6, "fps": 10 },
+    "attack": { "frames": 6, "fps": 14 },
+    "hit": { "frames": 2, "fps": 10 },
+    "death": { "frames": 6, "fps": 8 }
+  },
+  "palette_file": "refs/palette.hex",
+  "style_anchor": "refs/style_anchor.png"
+}

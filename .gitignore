@@ -5,4 +5,10 @@ scanner_prototype/__pycache__/
 scanner_prototype/debug/
 chrome_extension/config.json
 # chrome_extension.zip was removed to allow GitHub Pages hosting for downloaders
+pipeline/work/
+pipeline/work_vfx/
+pipeline/work_env/
+pipeline/qc/
+pipeline/__pycache__/
+scratch/
 
