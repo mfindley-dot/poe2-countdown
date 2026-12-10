@@ -37,35 +37,35 @@
     Karui: {
       id: "Karui",
       title: "Karui Warband",
-      badge: "🔥 KARUI",
+      badge: "KARUI",
       color: "#ef4444",
       bonuses: "+5% Base Damage"
     },
     Ezomyte: {
       id: "Ezomyte",
       title: "Ezomyte Vanguard",
-      badge: "🛡️ EZOMYTE",
+      badge: "EZOMYTE",
       color: "#fbbf24",
       bonuses: "+10 Max HP & +5% Armor/ES"
     },
     Maraketh: {
       id: "Maraketh",
       title: "Maraketh Windstriders",
-      badge: "🌪️ MARAKETH",
+      badge: "MARAKETH",
       color: "#10b981",
       bonuses: "+4% Move Speed & +5% Crit"
     }
   };
 
   const ACHIEVEMENT_CATALOG = [
-    { id: "first_blood", name: "First Blood of Wraeclast", icon: "🩸", desc: "Complete your first Path of Looting 2 run." },
-    { id: "ape_slayer", name: "King of the Canopy", icon: "🦍", desc: "Defeat Ole-Ape Pillar Demon in battle." },
-    { id: "banker_heist", name: "Audit the Auditor", icon: "💰", desc: "Slay Creg the Guild Banker before he portals out." },
-    { id: "shadow_master", name: "One With Darkness", icon: "🗡️", desc: "Reach Wave 8+ with the 1.0 Shadow class." },
-    { id: "drunken_exile", name: "Three Sheets to Wraeclast", icon: "🍺", desc: "Fight at 3x Guild Ale Blur stacks and loot currency." },
-    { id: "waystone_conqueror", name: "Atlas Conqueror", icon: "🧭", desc: "Clear Wave 10+ on Waystone Tier 2 or higher." },
-    { id: "vaal_gambler", name: "Vaal or No Balls", icon: "🔮", desc: "Corrupt a PoE 2 weapon with a Vaal Orb in the Forge." },
-    { id: "launch_pioneer", name: "1.0 Pioneer", icon: "🏆", desc: "Visit Guild Chambers & align with a Conqueror Faction." }
+    { id: "first_blood", name: "First Blood of Wraeclast", icon: "I", desc: "Complete your first Path of Looting 2 run." },
+    { id: "ape_slayer", name: "King of the Canopy", icon: "II", desc: "Defeat Ole-Ape Pillar Demon in battle." },
+    { id: "banker_heist", name: "Audit the Auditor", icon: "III", desc: "Slay Creg the Guild Banker before he portals out." },
+    { id: "shadow_master", name: "One With Darkness", icon: "IV", desc: "Reach Wave 8+ with the 1.0 Shadow class." },
+    { id: "drunken_exile", name: "Three Sheets to Wraeclast", icon: "V", desc: "Fight at 3x Guild Ale Blur stacks and loot currency." },
+    { id: "waystone_conqueror", name: "Atlas Conqueror", icon: "VI", desc: "Clear Wave 10+ on Waystone Tier 2 or higher." },
+    { id: "vaal_gambler", name: "Vaal or No Balls", icon: "VII", desc: "Corrupt a PoE 2 weapon with a Vaal Orb in the Forge." },
+    { id: "launch_pioneer", name: "1.0 Pioneer", icon: "VIII", desc: "Visit Guild Chambers & align with a Conqueror Faction." }
   ];
 
   // =========================================================================
@@ -332,33 +332,34 @@
       const factionInfo = profile && FACTIONS[profile.faction] ? FACTIONS[profile.faction] : FACTIONS.Ezomyte;
       const totalGrind = profile?.arcadeStats?.totalGrindChaos ? Number(profile.arcadeStats.totalGrindChaos).toFixed(1) : "0.0";
 
+      const ico = (name) => (global.GuildIcons ? global.GuildIcons.svg(name) : "");
       const navLinks = [
-        { id: "index", href: "index.html", label: "⏳ Hall & Barcade" },
-        { id: "room", href: handle ? `room.html?user=${encodeURIComponent(handle)}` : "room.html", label: "🚪 Chambers" },
-        { id: "vault", href: "vault.html", label: "🪙 Guild Vault" },
-        { id: "admin", href: "admin.html", label: "⚙️ Admin" }
+        { id: "index", href: "index.html", label: `${ico("compass")} Hall & Barcade` },
+        { id: "room", href: handle ? `room.html?user=${encodeURIComponent(handle)}` : "room.html", label: `${ico("door")} Chambers` },
+        { id: "vault", href: "vault.html", label: `${ico("vault")} Guild Vault` },
+        { id: "admin", href: "admin.html", label: `${ico("cog")} Admin` }
       ];
 
       container.innerHTML = `
-        <div class="guild-core-ribbon">
+        <div class="guild-core-ribbon gothic-surface">
           <div class="guild-ribbon-left">
             ${
               user
                 ? `
-              <div class="guild-ribbon-avatar">${portraitSrc ? `<img src="${portraitSrc}" alt="${escapeHtml(user)}">` : "🛡️"}</div>
+              <div class="guild-ribbon-avatar">${portraitSrc ? `<img src="${portraitSrc}" alt="${escapeHtml(user)}">` : ico("shield")}</div>
               <div class="guild-ribbon-meta">
                 <div class="guild-ribbon-name">
                   <strong>${escapeHtml(user)}</strong>
                   <span class="guild-faction-pill" style="border-color:${factionInfo.color};color:${factionInfo.color};">${factionInfo.badge}</span>
                 </div>
                 <div class="guild-ribbon-sub">
-                  <span>⚔️ ${escapeHtml(eqWeapon ? eqWeapon.name : "Starter Gear")}</span>
+                  <span>${ico("sword")} ${escapeHtml(eqWeapon ? eqWeapon.name : "Starter Gear")}</span>
                   <span>•</span>
-                  <span>🪙 ${totalGrind}c Grind</span>
+                  <span>${totalGrind}c Grind</span>
                 </div>
               </div>`
                 : `
-              <div class="guild-ribbon-avatar">🕯️</div>
+              <div class="guild-ribbon-avatar">${ico("user")}</div>
               <div class="guild-ribbon-meta">
                 <div class="guild-ribbon-name"><strong>GUEST EXILE</strong></div>
                 <div class="guild-ribbon-sub">Sign in to persist Armory gear, Stash &amp; Faction Honors</div>

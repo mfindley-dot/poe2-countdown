@@ -3934,3 +3934,145 @@ body.ticker-hidden {
 }
 
 
+
+
+/* ==========================================================================
+   V6.0 WEB 3.0 DARK-FANTASY SPATIAL CRAFT, SPECULAR FOIL & PARALLAX LAYER
+   ========================================================================== */
+:root {
+  --surface-obsidian: rgba(12, 10, 14, 0.86);
+  --surface-obsidian-deep: rgba(8, 7, 10, 0.94);
+  --brass-hairline: rgba(212, 175, 55, 0.24);
+  --brass-highlight: rgba(255, 224, 140, 0.14);
+}
+
+.parallax-backdrop {
+  position: fixed;
+  inset: -3%;
+  width: 106%;
+  height: 106%;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  z-index: 0;
+  pointer-events: none;
+  will-change: transform;
+  transform: translate3d(0, 0, 0) scale(1.045);
+}
+
+.parallax-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 30%, rgba(10, 8, 12, 0.28) 0%, rgba(7, 6, 9, 0.82) 100%);
+}
+
+.ui-svg-icon {
+  display: inline-block;
+  width: 15px;
+  height: 15px;
+  vertical-align: -2.5px;
+  flex-shrink: 0;
+  stroke: currentColor;
+}
+
+.clock-display,
+.net-worth-badge,
+.currency-cubby-count,
+.orb-value,
+.leaderboard-table td,
+#gameWaveText,
+#gameWorthText {
+  font-variant-numeric: tabular-nums;
+}
+
+.gothic-surface,
+.vault-stash-wrapper,
+.door-sign-plaque,
+.admin-card,
+.countdown-main-card,
+.stash-tab-container {
+  position: relative;
+  overflow: hidden;
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 var(--brass-highlight);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.25s ease, box-shadow 0.28s ease;
+}
+
+.gothic-surface::before,
+.vault-stash-wrapper::before,
+.door-sign-plaque::before,
+.admin-card::before,
+.countdown-main-card::before,
+.stash-tab-container::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.28s ease;
+  background: radial-gradient(
+    320px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(218, 178, 92, 0.14),
+    transparent 65%
+  );
+  z-index: 1;
+}
+
+.gothic-surface.is-hovered-surface::before,
+.vault-stash-wrapper.is-hovered-surface::before,
+.door-sign-plaque.is-hovered-surface::before,
+.admin-card.is-hovered-surface::before,
+.countdown-main-card.is-hovered-surface::before,
+.stash-tab-container.is-hovered-surface::before {
+  opacity: 1;
+}
+
+.reveal-up {
+  opacity: 0;
+  transform: translate3d(0, 14px, 0);
+  transition: opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1), transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.reveal-up.is-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal-up {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+  .parallax-backdrop {
+    transform: none !important;
+  }
+}
+
+.gothic-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+
+.gothic-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.65), 0 0 12px rgba(212, 175, 55, 0.22);
+}
+
+.gothic-btn:active {
+  transform: translateY(0) scale(0.985);
+}
+
+.divine-orb-outer {
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), filter 0.2s ease;
+  will-change: transform;
+}
+
+.divine-orb-outer:active {
+  transform: scale(0.94);
+}

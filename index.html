@@ -1,10 +1,9 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <!-- Global Runtime Debugger for local diagnostic checks -->
   <script>
-    window.onerror = function(message, source, lineno, colno, error) {
-      alert("⚠️ GLG ARCADE RUNTIME ERROR:\n\n" + message + "\n\nLine: " + lineno + "\nSource: " + source);
+    window.onerror = function(message, source, lineno) {
+      console.error("[GLG Runtime]", message, source, lineno);
       return false;
     };
   </script>
@@ -18,7 +17,7 @@
   <meta property="og:type" content="website">
   <meta property="og:title" content="Wraeclast Patch Hype Countdown - PoE 2">
   <meta property="og:description" content="Click the Divine Orb for dopamine drop sounds, check out funny mock patch notes, and broadcast live countdown hype to your Discord server!">
-  <meta property="og:image" content="https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=1200&auto=format&fit=crop">
+  <meta property="og:image" content="https://mfindley-dot.github.io/poe2-countdown/assets/images/logos/GLG_github_banner.png">
   <meta name="theme-color" content="#d4af37">
 
   <!-- Google Fonts -->
@@ -27,7 +26,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Cinzel:wght@500;700;800&family=Inter:wght@300;400;600;700&family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
   
   <!-- Styling -->
-  <link rel="stylesheet" href="style.css?v=4.0">
+  <link rel="stylesheet" href="style.css?v=6.0">
 </head>
 <body>
 
@@ -71,17 +70,17 @@
       <p class="subtitle text-gold-faded" style="margin: 0; align-self: center;">GOOD LOOT GANG</p>
       
       <div style="display: flex; align-items: center; gap: 15px; flex-wrap: wrap;">
-        <a href="admin.html" class="gothic-btn" style="text-decoration: none; display: inline-flex; align-items: center; gap: 8px; border: 1px solid #ffd700; background: linear-gradient(180deg, #2d2616 0%, #0c0a09 100%); border-radius: 4px; padding: 8px 16px; font-family: var(--font-header); font-size: 0.9rem; letter-spacing: 1px; color: #ffd700; box-shadow: 0 4px 6px rgba(0,0,0,0.5); transition: all 0.2s ease;">
-          ⚙️ ADMIN CONSOLE
+        <a href="admin.html" class="gothic-btn" style="text-decoration: none; display: inline-flex; align-items: center; gap: 8px; border: 1px solid #ffd700; background: linear-gradient(180deg, #2d2616 0%, #0c0a09 100%); border-radius: 4px; padding: 8px 16px; font-family: var(--font-header); font-size: 0.9rem; letter-spacing: 1px; color: #ffd700; box-shadow: 0 4px 6px rgba(0,0,0,0.5);">
+          <span data-guild-icon="cog"></span> ADMIN CONSOLE
         </a>
-        <a href="room.html" class="gothic-btn" style="text-decoration: none; display: inline-flex; align-items: center; gap: 8px; border: 1px solid #c5a880; background: linear-gradient(180deg, #1c1917 0%, #0c0a09 100%); border-radius: 4px; padding: 8px 16px; font-family: var(--font-header); font-size: 0.9rem; letter-spacing: 1px; color: #ffd700; box-shadow: 0 4px 6px rgba(0,0,0,0.5); transition: all 0.2s ease;">
-          🚪 VISIT CHAMBERS
+        <a href="room.html" class="gothic-btn" style="text-decoration: none; display: inline-flex; align-items: center; gap: 8px; border: 1px solid #c5a880; background: linear-gradient(180deg, #1c1917 0%, #0c0a09 100%); border-radius: 4px; padding: 8px 16px; font-family: var(--font-header); font-size: 0.9rem; letter-spacing: 1px; color: #ffd700; box-shadow: 0 4px 6px rgba(0,0,0,0.5);">
+          <span data-guild-icon="door"></span> VISIT CHAMBERS
         </a>
         
         <div style="display: inline-flex; align-items: center; gap: 8px;">
           <img src="assets/images/rooms/goblin-butler_alpha.png" alt="Goblin Butler" style="height: 48px; width: auto; object-fit: contain; filter: drop-shadow(0 2px 5px rgba(0,0,0,0.6));" />
-          <button id="btnToggleLoginDrawer" onclick="toggleLoginDrawer()" class="gothic-btn" style="display: inline-flex; align-items: center; gap: 8px; border: 1px solid #ffd700; background: linear-gradient(180deg, #2d2616 0%, #0c0a09 100%); border-radius: 4px; padding: 8px 16px; font-family: var(--font-header); font-size: 0.9rem; letter-spacing: 1px; color: #ffd700; box-shadow: 0 4px 6px rgba(0,0,0,0.5); cursor: pointer; transition: all 0.2s ease;">
-            👤 GUILDMATE LOGIN
+          <button id="btnToggleLoginDrawer" onclick="toggleLoginDrawer()" class="gothic-btn" style="display: inline-flex; align-items: center; gap: 8px; border: 1px solid #ffd700; background: linear-gradient(180deg, #2d2616 0%, #0c0a09 100%); border-radius: 4px; padding: 8px 16px; font-family: var(--font-header); font-size: 0.9rem; letter-spacing: 1px; color: #ffd700; box-shadow: 0 4px 6px rgba(0,0,0,0.5); cursor: pointer;">
+            <span data-guild-icon="user"></span> GUILDMATE LOGIN
           </button>
         </div>
       </div>
@@ -758,12 +757,13 @@
   </div>
 
   <!-- Core Javascript -->
-  <script src="guild-core.js?v=5.0"></script>
-  <script src="armory-ui.js?v=5.0"></script>
-  <script src="cutscene-engine.js?v=5.0"></script>
-  <script src="engine-25d.js?v=5.0"></script>
-  <script src="app.js?v=5.0"></script>
-  <script src="game.js?v=5.0"></script>
+  <script src="guild-atmosphere.js?v=6.0"></script>
+  <script src="guild-core.js?v=6.0"></script>
+  <script src="armory-ui.js?v=6.0"></script>
+  <script src="cutscene-engine.js?v=6.0"></script>
+  <script src="engine-25d.js?v=6.0"></script>
+  <script src="app.js?v=6.0"></script>
+  <script src="game.js?v=6.0"></script>
 
   <!-- Unified Guild Authentication Helpers for Countdown Lobby -->
   <script>

@@ -304,40 +304,57 @@ function initAudio() {
   if (banner) banner.classList.add("hidden");
 }
 
-// Robust local audio file loader with bulletproof synthesiser fallback
+// Authentic PoE 2 FilterBlade Audio Pool (zero 404s, zero laggy re-instantiation)
+const POE2_AUDIO_POOL = {};
 function playSoundWithFallback(filename, synthesizerFn) {
   initAudio();
-  
-  const localPath = `sounds/filterblade/${filename}`;
-  const audio = new Audio(localPath);
-  audio.volume = 0.65;
-  
+  const safeFile = (!filename || filename === "AlertSoundDouble.mp3") ? "AlertSound4.mp3" : filename;
+  const localPath = `sounds/filterblade/${safeFile}`;
+  let pool = POE2_AUDIO_POOL[safeFile];
+  if (!pool) {
+    pool = [new Audio(localPath), new Audio(localPath)];
+    pool.forEach((a) => { a.volume = 0.62; a.preload = "auto"; });
+    POE2_AUDIO_POOL[safeFile] = pool;
+  }
+  const audio = pool.find((a) => a.paused || a.ended) || pool[0];
   let fallbackTriggered = false;
-  
   const triggerFallback = () => {
     if (fallbackTriggered) return;
     fallbackTriggered = true;
-    synthesizerFn();
+    if (typeof synthesizerFn === "function") synthesizerFn();
   };
-  
-  // Triggers if file is missing (404) or failed to load
-  audio.onerror = () => {
+  try {
+    audio.currentTime = 0;
+    const p = audio.play();
+    if (p && typeof p.catch === "function") {
+      p.catch(() => triggerFallback());
+    }
+  } catch (_) {
     triggerFallback();
-  };
-  
-  audio.play()
-    .then(() => {
-      // Audio is playing successfully!
-    })
-    .catch((err) => {
-      // Autoplay blocked, or file 404, fall back to synthesiser
-      triggerFallback();
-    });
+  }
+}
+
+function playCurrencyClinkSound() {
+  playSoundWithFallback("AlertSound4.mp3", () => {
+    if (!audioCtx) return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(659.25, now);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.14, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + 0.5);
+  });
 }
 
 // Synthesize: Divine Orb sound (Hollow metallic clang / cymbal crash)
 function playDivineSound() {
-  playSoundWithFallback("AlertSound1.mp3", () => {
+  playSoundWithFallback("AlertSound6.mp3", () => {
     if (!audioCtx) return;
     
     const now = audioCtx.currentTime;
@@ -526,7 +543,7 @@ function playMirrorSound() {
 
 // Synthesize: Hype Guild RIP (Sad gothic minor synth roll)
 function playRipSound() {
-  playSoundWithFallback("AlertSoundDouble.mp3", () => {
+  playSoundWithFallback("AlertSound7.mp3", () => {
     if (!audioCtx) return;
     
     const now = audioCtx.currentTime;
@@ -605,141 +622,164 @@ function speakStillSane() {
 
 
 // ==========================================================================
-// 3. CANVAS PHYSICS PARTICLE ENGINE (CURRENCY RAIN)
+// 3. GPU-LIGHT POE 2 LOOT-BEAM & RUNIC SHOCKWAVE CANVAS (AUTO-SLEEPING)
 // ==========================================================================
 
 const canvas = document.getElementById("particleCanvas");
-const ctx = canvas.getContext("2d");
+const ctx = canvas ? canvas.getContext("2d") : null;
 
-let particles = [];
+let lootBeams = [];
+let runicRings = [];
+let emberSparks = [];
+let vfxRafId = null;
 
 function resizeCanvas() {
+  if (!canvas) return;
   canvas.width = window.innerWidth;
   canvas.height = window.innerHeight;
 }
-window.addEventListener('resize', resizeCanvas);
+window.addEventListener("resize", resizeCanvas, { passive: true });
 resizeCanvas();
 
-const CURRENCY_TYPES = [
-  { char: "🪙", color: "#ffd700", shadow: "rgba(255,215,0,0.5)" }, // Divine
-  { char: "👑", color: "#e5c158", shadow: "rgba(229,193,88,0.5)" }, // Exalted
-  { char: "🌀", color: "#a55eea", shadow: "rgba(165,94,234,0.5)" }, // Chaos
-  { char: "🪞", color: "#ffffff", shadow: "rgba(255,255,255,0.7)" }, // Mirror
-  { char: "📜", color: "#f7b731", shadow: "rgba(247,183,49,0.3)" }  // Scroll
-];
+const TIER_PALETTE = {
+  mirror: { core: "#fff7e6", beam: "rgba(239, 68, 68, 0.55)", glow: "rgba(255, 215, 110, 0.45)", spark: "#fde68a" },
+  divine: { core: "#fff7d6", beam: "rgba(218, 174, 72, 0.52)", glow: "rgba(255, 224, 130, 0.38)", spark: "#ffd700" },
+  exalted: { core: "#ffedd5", beam: "rgba(234, 138, 48, 0.48)", glow: "rgba(251, 191, 36, 0.34)", spark: "#fbbf24" },
+  annulment: { core: "#ffedd5", beam: "rgba(234, 138, 48, 0.45)", glow: "rgba(251, 191, 36, 0.30)", spark: "#f59e0b" },
+  chaos: { core: "#f3e8ff", beam: "rgba(168, 85, 247, 0.44)", glow: "rgba(212, 175, 55, 0.28)", spark: "#d8b4fe" },
+  vaal: { core: "#fee2e2", beam: "rgba(185, 28, 28, 0.48)", glow: "rgba(248, 113, 113, 0.30)", spark: "#f87171" },
+  default: { core: "#fef3c7", beam: "rgba(197, 168, 128, 0.36)", glow: "rgba(212, 175, 55, 0.22)", spark: "#e2cfa6" }
+};
 
-class Particle {
-  constructor(x, y, isExplosion = false) {
-    this.x = x;
-    this.y = y;
-    
-    // Random currency selection
-    const type = CURRENCY_TYPES[Math.floor(Math.random() * CURRENCY_TYPES.length)];
-    this.char = type.char;
-    this.color = type.color;
-    this.shadow = type.shadow;
-    
-    // Sizing
-    this.size = Math.random() * 15 + 16; // 16px to 31px
-    
-    // Physics
-    const angle = Math.random() * Math.PI * 2;
-    const speed = isExplosion ? (Math.random() * 12 + 6) : (Math.random() * 6 + 2);
-    
-    this.vx = Math.cos(angle) * speed;
-    this.vy = isExplosion ? (Math.sin(angle) * speed - 6) : (Math.sin(angle) * speed - 3); // initial upward boost
-    
-    this.gravity = 0.28;
-    this.bounce = 0.65;
-    this.friction = 0.98;
-    
-    this.rotation = Math.random() * Math.PI * 2;
-    this.vRotation = (Math.random() * 0.15 - 0.075);
-    
-    this.alpha = 1;
-    this.decay = Math.random() * 0.015 + 0.008;
-  }
-  
-  update() {
-    this.vy += this.gravity;
-    this.vx *= this.friction;
-    this.x += this.vx;
-    this.y += this.vy;
-    
-    this.rotation += this.vRotation;
-    
-    // Bounce off bottom floor
-    if (this.y + this.size/2 >= canvas.height) {
-      this.y = canvas.height - this.size/2;
-      this.vy = -this.vy * this.bounce;
-      this.vx *= 0.8; // Slide friction
-    }
-    
-    // Bounce off side walls
-    if (this.x - this.size/2 <= 0) {
-      this.x = this.size/2;
-      this.vx = -this.vx * this.bounce;
-    } else if (this.x + this.size/2 >= canvas.width) {
-      this.x = canvas.width - this.size/2;
-      this.vx = -this.vx * this.bounce;
-    }
-    
-    this.alpha -= this.decay;
-  }
-  
-  draw() {
-    ctx.save();
-    ctx.globalAlpha = this.alpha;
-    ctx.translate(this.x, this.y);
-    ctx.rotate(this.rotation);
-    
-    ctx.font = `${this.size}px Arial`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    
-    // Glow effect
-    ctx.shadowColor = this.shadow;
-    ctx.shadowBlur = 10;
-    
-    ctx.fillText(this.char, 0, 0);
-    ctx.restore();
+function wakeVfxLoop() {
+  if (!vfxRafId && ctx) {
+    vfxRafId = requestAnimationFrame(animateLootVfx);
   }
 }
 
-function triggerClickExplosion(e) {
-  // Determine spawn coordinates (fallback to screen center if triggered via keypress)
-  const x = e ? e.clientX : canvas.width / 2;
-  const y = e ? e.clientY : canvas.height / 2;
-  
-  const count = 12 + Math.floor(Math.random() * 8);
-  for (let i = 0; i < count; i++) {
-    particles.push(new Particle(x, y, false));
+function triggerClickExplosion(e, currencyKey) {
+  if (!canvas || !ctx) return;
+  const x = e && typeof e.clientX === "number" ? e.clientX : canvas.width / 2;
+  const y = e && typeof e.clientY === "number" ? e.clientY : canvas.height / 2;
+  const tier = TIER_PALETTE[currencyKey] || TIER_PALETTE.divine;
+
+  lootBeams.push({
+    x,
+    y,
+    width: currencyKey === "mirror" ? 72 : 44,
+    alpha: 1,
+    decay: currencyKey === "mirror" ? 0.022 : 0.034,
+    tier
+  });
+
+  runicRings.push({
+    x,
+    y,
+    radius: 18,
+    maxRadius: currencyKey === "mirror" ? 240 : 155,
+    alpha: 0.92,
+    tier
+  });
+
+  const sparkCount = currencyKey === "mirror" ? 30 : 16;
+  for (let i = 0; i < sparkCount; i++) {
+    const angle = (Math.PI * 2 * i) / sparkCount + (Math.random() - 0.5) * 0.35;
+    const speed = 2.4 + Math.random() * 5.2;
+    emberSparks.push({
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed - 1.6,
+      size: 2.2 + Math.random() * 3.0,
+      alpha: 1,
+      decay: 0.026 + Math.random() * 0.02,
+      color: tier.spark
+    });
   }
+
+  wakeVfxLoop();
 }
 
 function triggerMirrorExplosion() {
-  const centerX = canvas.width / 2;
-  const centerY = canvas.height / 2;
-  
-  const count = 120;
-  for (let i = 0; i < count; i++) {
-    particles.push(new Particle(centerX, centerY, true));
-  }
+  triggerClickExplosion(null, "mirror");
 }
 
-function animateParticles() {
+function animateLootVfx() {
+  if (!ctx || !canvas) {
+    vfxRafId = null;
+    return;
+  }
+
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  
-  particles = particles.filter(p => p.alpha > 0);
-  
-  particles.forEach(p => {
-    p.update();
-    p.draw();
-  });
-  
-  requestAnimationFrame(animateParticles);
+
+  if (lootBeams.length === 0 && runicRings.length === 0 && emberSparks.length === 0) {
+    vfxRafId = null;
+    return;
+  }
+
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+
+  for (let i = lootBeams.length - 1; i >= 0; i--) {
+    const b = lootBeams[i];
+    b.alpha -= b.decay;
+    if (b.alpha <= 0) {
+      lootBeams.splice(i, 1);
+      continue;
+    }
+    const w = b.width * (0.65 + (1 - b.alpha) * 0.55);
+    const grad = ctx.createLinearGradient(b.x - w, 0, b.x + w, 0);
+    grad.addColorStop(0, "rgba(0,0,0,0)");
+    grad.addColorStop(0.35, b.tier.beam);
+    grad.addColorStop(0.5, b.tier.core);
+    grad.addColorStop(0.65, b.tier.beam);
+    grad.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.globalAlpha = b.alpha * 0.72;
+    ctx.fillStyle = grad;
+    ctx.fillRect(b.x - w, 0, w * 2, Math.min(canvas.height, b.y + 90));
+  }
+
+  for (let i = runicRings.length - 1; i >= 0; i--) {
+    const r = runicRings[i];
+    r.radius += (r.maxRadius - r.radius) * 0.14 + 1.8;
+    r.alpha -= 0.036;
+    if (r.alpha <= 0) {
+      runicRings.splice(i, 1);
+      continue;
+    }
+    ctx.globalAlpha = r.alpha;
+    ctx.strokeStyle = r.tier.spark;
+    ctx.lineWidth = Math.max(1, 2.5 * r.alpha);
+    ctx.beginPath();
+    ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  for (let i = emberSparks.length - 1; i >= 0; i--) {
+    const s = emberSparks[i];
+    s.x += s.vx;
+    s.y += s.vy;
+    s.vx *= 0.96;
+    s.vy = s.vy * 0.96 + 0.08;
+    s.alpha -= s.decay;
+    if (s.alpha <= 0) {
+      emberSparks.splice(i, 1);
+      continue;
+    }
+    ctx.globalAlpha = s.alpha;
+    ctx.fillStyle = s.color;
+    ctx.beginPath();
+    ctx.moveTo(s.x, s.y - s.size);
+    ctx.lineTo(s.x + s.size * 0.65, s.y);
+    ctx.lineTo(s.x, s.y + s.size);
+    ctx.lineTo(s.x - s.size * 0.65, s.y);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  ctx.restore();
+  vfxRafId = requestAnimationFrame(animateLootVfx);
 }
-animateParticles();
 
 
 // ==========================================================================
@@ -902,7 +942,7 @@ async function sendDiscordWebhook() {
         ],
         footer: {
           text: `PoE 2 Hype Meter • Made by Exiles, for Exiles`,
-          icon_url: `https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=64&auto=format&fit=crop`
+          icon_url: `https://mfindley-dot.github.io/poe2-countdown/assets/images/logos/GLG_github_banner.png`
         },
         timestamp: new Date().toISOString()
       }
@@ -1000,22 +1040,21 @@ document.addEventListener("DOMContentLoaded", () => {
         orbImg.src = `assets/images/currency/${fileName}`;
       }
       
-      // Play appropriate synthesis drop sound for the current currency!
+      // Play authentic PoE 2 FilterBlade drop chime for the current currency!
       if (nextCurrency === "mirror") {
-        try { playMirrorSound(); } catch (err) { playDivineSound(); }
+        playMirrorSound();
       } else if (nextCurrency === "divine") {
         playDivineSound();
       } else if (nextCurrency === "exalted" || nextCurrency === "annulment") {
-        try { playExaltedSound(); } catch (err) { playDivineSound(); }
+        playExaltedSound();
       } else if (nextCurrency === "chaos" || nextCurrency === "vaal" || nextCurrency === "regal") {
-        try { playChaosSound(); } catch (err) { playDivineSound(); }
+        playChaosSound();
       } else {
-        // scroll, transmute, augmentation, alchemy
-        try { playRipSound(); } catch (err) { playDivineSound(); }
+        playCurrencyClinkSound();
       }
       
-      // Physics Currency Rain & Conqueror Astrolabe Shockwave
-      triggerClickExplosion(e);
+      // GPU-Light PoE 2 Loot-Beam & Conqueror Astrolabe Shockwave
+      triggerClickExplosion(e, nextCurrency);
       if (typeof window.triggerPortalShockwave === "function") {
         window.triggerPortalShockwave(1.1);
       }
@@ -1091,10 +1130,10 @@ document.addEventListener("DOMContentLoaded", () => {
     toggleVisBtn.addEventListener("click", () => {
       if (webhookInput.type === "password") {
         webhookInput.type = "text";
-        toggleVisBtn.textContent = "🙈";
+        toggleVisBtn.textContent = "HIDE";
       } else {
         webhookInput.type = "password";
-        toggleVisBtn.textContent = "👁️";
+        toggleVisBtn.textContent = "SHOW";
       }
     });
   }

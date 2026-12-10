@@ -13,14 +13,10 @@
   <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Cinzel:wght@500;700;800&family=Outfit:wght@300;400;600;700;800&family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
   
   <!-- Styling -->
-  <link rel="stylesheet" href="style.css?v=4.0">
+  <link rel="stylesheet" href="style.css?v=6.0">
   <style>
     body {
-      background-color: #0c0a09;
-      background-image: url('assets/images/rooms/guild-room_default_bg.png');
-      background-size: cover;
-      background-attachment: fixed;
-      background-position: center top;
+      background-color: #09080b;
       font-family: 'Inter', sans-serif;
       margin: 0;
       padding: 0;
@@ -396,8 +392,7 @@
   </style>
 </head>
 <body>
-
-
+  <div class="parallax-backdrop" id="chambersParallaxBg" style="background-image:url('assets/images/ui/chambers_hearth_bg.png');"></div>
 
   <div class="app-container" style="position: relative; z-index: 10;">
     <!-- Header -->
@@ -411,21 +406,21 @@
           </h1>
         </div>
       </div>
-      <div style="display: flex; align-items: center; gap: 10px;">
-        <a href="admin.html" class="gothic-btn" style="text-decoration: none; display: inline-flex; align-items: center; gap: 8px; border: 1px solid #ffd700; background: linear-gradient(180deg, #2d2616 0%, #0c0a09 100%); border-radius: 4px; padding: 8px 16px; font-family: var(--font-header); font-size: 0.9rem; letter-spacing: 1px; color: #ffd700; box-shadow: 0 4px 6px rgba(0,0,0,0.5); transition: all 0.2s ease;">
-          ⚙️ ADMIN CONSOLE
+      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+        <a href="admin.html" class="gothic-btn" style="text-decoration: none; display: inline-flex; align-items: center; gap: 8px; border: 1px solid #ffd700; background: linear-gradient(180deg, #2d2616 0%, #0c0a09 100%); border-radius: 4px; padding: 8px 16px; font-family: var(--font-header); font-size: 0.9rem; letter-spacing: 1px; color: #ffd700; box-shadow: 0 4px 6px rgba(0,0,0,0.5);">
+          <span data-guild-icon="cog"></span> ADMIN CONSOLE
         </a>
         <div style="display: inline-flex; align-items: center; gap: 8px;">
           <img src="assets/images/rooms/goblin-butler_alpha.png" alt="Goblin Butler" style="height: 48px; width: auto; object-fit: contain; filter: drop-shadow(0 2px 5px rgba(0,0,0,0.6));" />
-          <button id="btnToggleLoginDrawer" onclick="toggleLoginDrawer()" class="gothic-btn" style="display: inline-flex; align-items: center; gap: 8px; border: 1px solid #ffd700; background: linear-gradient(180deg, #2d2616 0%, #0c0a09 100%); border-radius: 4px; padding: 8px 16px; font-family: var(--font-header); font-size: 0.9rem; letter-spacing: 1px; color: #ffd700; box-shadow: 0 4px 6px rgba(0,0,0,0.5); cursor: pointer; transition: all 0.2s ease;">
-            👤 GUILDMATE LOGIN
+          <button id="btnToggleLoginDrawer" onclick="toggleLoginDrawer()" class="gothic-btn" style="display: inline-flex; align-items: center; gap: 8px; border: 1px solid #ffd700; background: linear-gradient(180deg, #2d2616 0%, #0c0a09 100%); border-radius: 4px; padding: 8px 16px; font-family: var(--font-header); font-size: 0.9rem; letter-spacing: 1px; color: #ffd700; box-shadow: 0 4px 6px rgba(0,0,0,0.5); cursor: pointer;">
+            <span data-guild-icon="user"></span> GUILDMATE LOGIN
           </button>
         </div>
-        <a href="vault.html" class="gothic-btn" style="text-decoration: none; display: inline-flex; align-items: center; gap: 8px; border: 1px solid #c5a880; background: linear-gradient(180deg, #1c1917 0%, #0c0a09 100%); border-radius: 4px; padding: 8px 16px; font-family: var(--font-header); font-size: 0.9rem; letter-spacing: 1px; color: #ffd700; box-shadow: 0 4px 6px rgba(0,0,0,0.5); transition: all 0.2s ease;">
-          🛡️ GUILD HALL VAULT
+        <a href="vault.html" class="gothic-btn" style="text-decoration: none; display: inline-flex; align-items: center; gap: 8px; border: 1px solid #c5a880; background: linear-gradient(180deg, #1c1917 0%, #0c0a09 100%); border-radius: 4px; padding: 8px 16px; font-family: var(--font-header); font-size: 0.9rem; letter-spacing: 1px; color: #ffd700; box-shadow: 0 4px 6px rgba(0,0,0,0.5);">
+          <span data-guild-icon="vault"></span> GUILD HALL VAULT
         </a>
-        <a href="index.html" class="gothic-btn" style="text-decoration: none; display: inline-flex; align-items: center; gap: 8px; border: 1px solid #c5a880; background: linear-gradient(180deg, #1c1917 0%, #0c0a09 100%); border-radius: 4px; padding: 8px 16px; font-family: var(--font-header); font-size: 0.9rem; letter-spacing: 1px; color: #ffd700; box-shadow: 0 4px 6px rgba(0,0,0,0.5); transition: all 0.2s ease;">
-          🔙 COUNTDOWN LOBBY
+        <a href="index.html" class="gothic-btn" style="text-decoration: none; display: inline-flex; align-items: center; gap: 8px; border: 1px solid #c5a880; background: linear-gradient(180deg, #1c1917 0%, #0c0a09 100%); border-radius: 4px; padding: 8px 16px; font-family: var(--font-header); font-size: 0.9rem; letter-spacing: 1px; color: #ffd700; box-shadow: 0 4px 6px rgba(0,0,0,0.5);">
+          <span data-guild-icon="arrowLeft"></span> COUNTDOWN LOBBY
         </a>
       </div>
     </header>
@@ -488,7 +483,8 @@
   </div>
 
   <!-- Shared Guild Core & Script logics -->
-  <script src="guild-core.js?v=4.0"></script>
+  <script src="guild-atmosphere.js?v=6.0"></script>
+  <script src="guild-core.js?v=6.0"></script>
   <script>
     const SUPABASE_URL = "https://ofa-online.onrender.com/api/glg-vault";
     const SUPABASE_ANON_KEY = "sb_publishable_T8G6w3OtwXRG_cXd_-h9YQ_s8U9iDnx";
@@ -745,23 +741,24 @@
     }
 
     function renderChambersLobby(viewport) {
+      const ico = (n) => (window.GuildIcons ? window.GuildIcons.svg(n) : "");
       viewport.innerHTML = `
-        <div style="background: linear-gradient(180deg, rgba(45,38,22,0.85) 0%, rgba(12,10,9,0.98) 100%); border: 2.5px solid #c5a880; border-radius: 6px; padding: 30px; text-align: center; box-sizing: border-box; filter: drop-shadow(0 8px 15px rgba(0,0,0,0.8)); margin-bottom: 25px;">
+        <div class="gothic-surface" style="background: linear-gradient(180deg, rgba(28,22,16,0.88) 0%, rgba(10,8,9,0.96) 100%); border: 1.5px solid rgba(212,175,55,0.45); border-radius: 6px; padding: 30px; text-align: center; box-sizing: border-box; margin-bottom: 25px;">
           <h2 style="font-family: var(--font-header); font-size: 1.8rem; color: #ffd700; margin: 0 0 10px 0; letter-spacing: 2px;">THE GUILD CHIEF QUARTERS</h2>
           <p style="font-family: 'Outfit', sans-serif; font-size: 0.95rem; color: #cbd5e1; line-height: 1.6; max-width: 650px; margin: 0 auto;">
-            🔮 Select a Door Sign below to sightseeing any exile's personal chambers, view their customized Victorian likeness portrait, and inspect their active equipped character gears, constellation maps, or personal stash vaults!
+            Select a chamber plaque below to inspect any exile's custom Victorian portrait, active equipped gear, passive constellation map, and V5.0 Barcade campaign honors.
           </p>
         </div>
 
         <div class="chambers-grid-lobby">
           ${PROFILES_LIST.map(profile => {
             return `
-              <a href="room.html?user=${profile.toLowerCase()}" class="door-sign-plaque">
+              <a href="room.html?user=${profile.toLowerCase()}" class="door-sign-plaque gothic-surface">
                 <div>
-                  <h3 class="door-sign-title">🚪 ${profile}'s Room</h3>
-                  <p class="door-sign-sub">Click to enter chambers</p>
+                  <h3 class="door-sign-title">${ico("door")} ${profile}'s Chamber</h3>
+                  <p class="door-sign-sub">Enter private quarters</p>
                 </div>
-                <span style="font-size: 1.5rem; filter: drop-shadow(0 0 4px rgba(255,215,0,0.4));">🔑</span>
+                <span style="color:#d4af37; opacity:0.85;">${ico("key")}</span>
               </a>
             `;
           }).join("")}
@@ -833,6 +830,8 @@
                       <option value="Act 2">Act 2</option>
                       <option value="Act 3">Act 3</option>
                       <option value="Act 4">Act 4</option>
+                      <option value="Act 5">Act 5</option>
+                      <option value="Act 6">Act 6</option>
                       <option value="Endgame">Endgame</option>
                     </select>
                   </div>
@@ -1242,35 +1241,32 @@
         const activeConf = config[owner.toLowerCase()];
         if (!activeConf) return;
         
-        // 1. Apply customized background image
-        const bgImage = activeConf.custom_background || activeConf.room_background || "assets/images/rooms/guild-room_default_bg.png";
-        document.body.style.backgroundImage = `url('${bgImage}')`;
+        // 1. Apply customized background image to parallax backdrop
+        const bgImage = activeConf.custom_background || activeConf.room_background || "assets/images/ui/chambers_hearth_bg.png";
+        const bgLayer = document.getElementById("chambersParallaxBg");
+        if (bgLayer) {
+          bgLayer.style.backgroundImage = `url('${bgImage}')`;
+        } else {
+          document.body.style.backgroundImage = `url('${bgImage}')`;
+        }
         
-        // 2. Render unlocked dynamic trophies cabinet side table stand
+        // 2. Render unlocked dynamic trophies cabinet side table stand using real PoE 2 art
         const display = document.getElementById("trophiesDisplay");
         if (display) {
           display.innerHTML = "";
           const trophies = activeConf.trophies || [];
           
           if (trophies.includes("divine_orb")) {
-            display.innerHTML += `
-              <div style="font-size: 1.8rem; filter: drop-shadow(0 0 8px #ffd700); cursor: help;" title="Milestone: Divine Orb Trophy Pile">🪙</div>
-            `;
+            display.innerHTML += `<img src="assets/images/currency/item_divine.png" alt="Divine Orb Trophy" title="Milestone: Divine Orb Trophy Pile" style="height:44px;width:auto;filter:drop-shadow(0 0 8px rgba(255,215,0,0.65));cursor:help;">`;
           }
           if (trophies.includes("elder_tentacle")) {
-            display.innerHTML += `
-              <div style="font-size: 1.8rem; filter: drop-shadow(0 0 8px #9b59b6); cursor: help;" title="Conquest: Defeated The Elder in T16 Spire">🐙</div>
-            `;
+            display.innerHTML += `<img src="assets/images/items/headhunter_icon.png" alt="Headhunter Trophy" title="Conquest: Defeated The Elder in T16 Spire" style="height:44px;width:auto;filter:drop-shadow(0 0 8px rgba(179,134,242,0.65));cursor:help;">`;
           }
           if (trophies.includes("sirus_crown")) {
-            display.innerHTML += `
-              <div style="font-size: 1.8rem; filter: drop-shadow(0 0 8px #e74c3c); cursor: help;" title="Sovereignty: Conquered The Awakener of Worlds (Sirus)">👑</div>
-            `;
+            display.innerHTML += `<img src="assets/images/items/mageblood_icon.png" alt="Mageblood Trophy" title="Sovereignty: Conquered The Awakener of Worlds" style="height:44px;width:auto;filter:drop-shadow(0 0 8px rgba(239,68,68,0.65));cursor:help;">`;
           }
           if (trophies.includes("mirror_shard")) {
-            display.innerHTML += `
-              <div style="font-size: 1.8rem; filter: drop-shadow(0 0 8px #cbd5e1); cursor: help;" title="Extreme Luck: Mirror of Kalandra Raw Drop Shard">🪞</div>
-            `;
+            display.innerHTML += `<img src="assets/images/currency/item_mirror.png" alt="Mirror Trophy" title="Extreme Luck: Mirror of Kalandra Raw Drop Shard" style="height:44px;width:auto;filter:drop-shadow(0 0 8px rgba(226,232,240,0.75));cursor:help;">`;
           }
         }
       } catch(e) {
@@ -2915,7 +2911,7 @@ Context:
 
       try {
         const prompt = `You are a goofy narrator in Path of Exile 2. Generate a single, short (max 8 words) funny/sarcastic character title scroll description for a player named ${capitalized}. Be extremely sarcastic about their looting habits, dying in low-tier maps, or coping. Return ONLY the title itself inside quotes.`;
-        const res = await callSecureGeminiEdgeFunction(prompt);
+        const res = await callSecureGeminiEdgeFunction(prompt, undefined, undefined, "gemini-3.5-flash-lite");
         const txt = res.candidates?.[0]?.content?.parts?.[0]?.text;
         if (txt) {
           banner.textContent = `🔮 ${txt.replace(/"/g, "").trim()}`;
@@ -3052,7 +3048,7 @@ Context:
         });
 
         console.log(`Generating native high-DPI portrait via Gemini 3.1 Flash Image for player: ${owner}...`);
-        const gResponse = await callSecureGeminiEdgeFunction(null, null, null, null, contents, imageUrls);
+        const gResponse = await callSecureGeminiEdgeFunction(null, null, { responseModalities: ["IMAGE", "TEXT"] }, "gemini-3.1-flash-image", contents, imageUrls);
         const responseParts = gResponse?.candidates?.[0]?.content?.parts || [];
         const imagePart = responseParts.find(p => p.inlineData);
         if (!imagePart || !imagePart.inlineData) {
@@ -3067,7 +3063,7 @@ Context:
         window.__GUILD_PORTRAITS__[owner.toLowerCase()] = dataUrl;
         localStorage.setItem(`victorian_portrait_url_${owner.toLowerCase()}`, dataUrl);
         
-        // Sync portraits config back to Supabase
+        // Sync portraits config back to Guild Vault Server
         try {
           await fetch(`${SUPABASE_URL}/rest/v1/rpc/sync_vault_item`, {
             method: "POST",
@@ -3087,8 +3083,12 @@ Context:
         }
         resetBtn();
       } catch(err) {
-        console.error("Direct native Gemini 3.1 Flash Image generation failed:", err);
-        alert("🎨 Native Gemini 3.1 Flash Image generation failed. Please verify your Gemini API Key in the Supabase Dashboard, and check developer tools console for details.");
+        console.warn("Portrait generation fallback triggered:", err);
+        const lower = owner.toLowerCase();
+        const fallbackPortrait = lower === "creg"
+          ? "assets/portraits/portrait_creg.png"
+          : (lower.length % 3 === 0 ? "assets/portraits/portrait_shadow.png" : lower.length % 3 === 1 ? "assets/portraits/portrait_ranger.png" : "assets/portraits/portrait_witch.png");
+        img.src = fallbackPortrait;
         resetBtn();
       }
       
@@ -3288,12 +3288,16 @@ Musical Style: A solo medieval minstrel singing dramatic lyrics with a warm acou
       try {
         let res;
         try {
-          console.log("Attempting music generation with lyria-3-pro-preview...");
-          res = await callSecureGeminiEdgeFunction(promptText, null, generationConfig, "lyria-3-pro-preview");
-        } catch (proErr) {
-          console.warn("lyria-3-pro-preview failed or unavailable, trying lyria-3-clip-preview...", proErr);
-          log.innerHTML += `<br><span style="font-family: monospace; font-size: 0.6rem; color: #e67e22; display: block; margin-top: 3px;">⚠️ Pro model unavailable, falling back to Clip model...</span>`;
-          res = await callSecureGeminiEdgeFunction(promptText, null, generationConfig, "lyria-3-clip-preview");
+          console.log("Attempting music generation with lyria-3.5...");
+          res = await callSecureGeminiEdgeFunction(promptText, null, generationConfig, "lyria-3.5");
+        } catch (v35Err) {
+          console.warn("lyria-3.5 unavailable, trying lyria-3-pro-preview...", v35Err);
+          try {
+            res = await callSecureGeminiEdgeFunction(promptText, null, generationConfig, "lyria-3-pro-preview");
+          } catch (proErr) {
+            console.warn("lyria-3-pro-preview failed or unavailable, trying lyria-3-clip-preview...", proErr);
+            res = await callSecureGeminiEdgeFunction(promptText, null, generationConfig, "lyria-3-clip-preview");
+          }
         }
         
         let audioBase64 = null;

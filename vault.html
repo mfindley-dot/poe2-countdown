@@ -12,7 +12,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;800&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
   
   <!-- Load standard styles -->
-  <link rel="stylesheet" href="style.css?v=4.0">
+  <link rel="stylesheet" href="style.css?v=6.0">
   
   <style>
     body {
@@ -1138,9 +1138,10 @@
   </style>
 </head>
 <body>
+  <div class="parallax-backdrop" style="background-image:url('assets/images/ui/guild_sanctum_bg.png');"></div>
 
   <!-- Full Screen Loop Video Background Wrapper -->
-  <div class="background-overlay-wrapper" id="backgroundOverlayWrapper">
+  <div class="background-overlay-wrapper" id="backgroundOverlayWrapper" style="opacity:0.25;">
     <video id="bgVideoLoop" class="bg-video-loop" autoplay loop muted playsinline poster="assets/images/backgrounds/GLG_guild-hall_background-image.png">
       <source src="assets/animations/GLG_guild-hall-bg_(looped).webm" type="video/webm">
     </video>
@@ -1495,7 +1496,8 @@
     </main>
   </div>
 
-  <script src="guild-core.js?v=4.0"></script>
+  <script src="guild-atmosphere.js?v=6.0"></script>
+  <script src="guild-core.js?v=6.0"></script>
   <script>
     // Serverless Supabase API Config
     const SUPABASE_URL = "https://ofa-online.onrender.com/api/glg-vault";
@@ -5933,12 +5935,16 @@ Musical Style: A solo medieval minstrel singing dramatic lyrics with a warm acou
       try {
         let res;
         try {
-          console.log("Attempting music generation with lyria-3-pro-preview...");
-          res = await callSecureGeminiEdgeFunction(promptText, null, generationConfig, "lyria-3-pro-preview");
-        } catch (proErr) {
-          console.warn("lyria-3-pro-preview failed or unavailable, trying lyria-3-clip-preview...", proErr);
-          logEl.innerHTML += `<br><span style="font-family: monospace; font-size: 0.6rem; color: #e67e22; display: block; margin-top: 3px;">⚠️ Pro model unavailable, falling back to Clip model...</span>`;
-          res = await callSecureGeminiEdgeFunction(promptText, null, generationConfig, "lyria-3-clip-preview");
+          console.log("Attempting music generation with lyria-3.5...");
+          res = await callSecureGeminiEdgeFunction(promptText, null, generationConfig, "lyria-3.5");
+        } catch (v35Err) {
+          console.warn("lyria-3.5 unavailable, trying lyria-3-pro-preview...", v35Err);
+          try {
+            res = await callSecureGeminiEdgeFunction(promptText, null, generationConfig, "lyria-3-pro-preview");
+          } catch (proErr) {
+            console.warn("lyria-3-pro-preview failed or unavailable, trying lyria-3-clip-preview...", proErr);
+            res = await callSecureGeminiEdgeFunction(promptText, null, generationConfig, "lyria-3-clip-preview");
+          }
         }
         
         let audioBase64 = null;
