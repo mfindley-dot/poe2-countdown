@@ -7,7 +7,7 @@ from typing import Dict, Any, Optional
 # Import dependencies
 try:
     from appraisal_schema import AppraisalDecision, APPRAISAL_SYSTEM_INSTRUCTION
-    from trade_api import TradeApiClient, CRAFTING_COSTS_DB
+    from trade_api import TradeApiClient, CRAFTING_COSTS_DB, cull_price_outliers
 except ImportError:
     print("Error: Missing local appraisal dependencies inside appraisal_engine.py")
     sys.exit(1)
@@ -15,22 +15,31 @@ except ImportError:
 # List of high-value, high-variance chase uniques that command roll-dependent premiums
 # These items MUST engage the Gemini AI router to evaluate perfect rolls and roll tiers!
 CHASE_UNIQUES_WATCHLIST = [
-    "mageblood",
+    "astramentis",
+    "ingenuity",
+    "temporalis",
+    "dream fragments",
     "headhunter",
+    "mageblood",
     "the taming",
-    "bereks respite",
     "dreamfeather"
 ]
 
-# Static baseline commodity values in Chaos for instant local lookup (Patch 0.50 Runes of Aldur values)
+# Static baseline commodity values in Chaos for instant local lookup (Patch 1.0 Conquerors of Wraeclast)
 COMMODITY_BASELINES = {
     # Core currencies
     "mirror of kalandra": 40000.0,
     "hinekoras lock": 15000.0,
     "divine orb": 150.0,
+    "conqueror forgemark": 18.0,
     "exalted orb": 15.0,
+    "vaal blood vial": 12.0,
+    "crimson iron ingot": 4.5,
     "greater exalted orb": 25.0,
     "perfect exalted orb": 45.0,
+    "omen of whittling": 180.0,
+    "omen of dextral erasure": 220.0,
+    "omen of sinistral erasure": 220.0,
     "chaos orb": 1.0,
     "greater chaos orb": 2.2,
     "perfect chaos orb": 5.0,
@@ -99,6 +108,8 @@ def route_appraisal_request(raw_item_text: str, trade_client: TradeApiClient, ge
         }
 
     # Extract basic structural properties from top lines
+    item_class_line = next((l for l in item_lines if l.startswith("Item Class:")), "")
+    item_class = item_class_line.replace("Item Class:", "").strip().lower()
     rarity_line = next((l for l in item_lines if l.startswith("Rarity:")), "")
     rarity = rarity_line.replace("Rarity:", "").strip()
     
@@ -125,13 +136,16 @@ def route_appraisal_request(raw_item_text: str, trade_client: TradeApiClient, ge
     
     # ----------------------------------------------------
     # TRIAGE CHECK 1: Pure Currency, Runes, and Essences (100% AI Bypass)
+    # Check Rarity & Item Class header strictly (never match "rune" in socketed rare gear!)
     # ----------------------------------------------------
     is_currency = rarity == "Currency"
-    is_essence = "essence" in raw_item_text.lower()
-    is_rune = "rune" in raw_item_text.lower()
-    is_fragment = "fragment" in raw_item_text.lower() or "splinter" in raw_item_text.lower()
-    
-    if is_currency or is_essence or is_rune or is_fragment:
+    name_lower = item_name.lower()
+    is_socketable_class = any(k in item_class for k in ("socketable", "rune", "soul core", "idol"))
+    is_currency_class = any(k in item_class for k in ("currency", "fragment", "tablet", "omen"))
+    is_essence_or_frag = is_currency and any(k in name_lower for k in ("essence", "fragment", "splinter"))
+    is_commodity = is_currency or is_socketable_class or is_currency_class or is_essence_or_frag
+
+    if is_commodity:
         print(f"[LOCAL TRIAGE] Commodity detected ({item_name}). Bypassing AI layer.")
         
         # Check instant dynamic/static exchange lookup
@@ -195,17 +209,15 @@ def route_appraisal_request(raw_item_text: str, trade_client: TradeApiClient, ge
                     prices = []
                     for item in fetch_res["result"]:
                         p = item.get("listing", {}).get("price", {})
-                        amt = p.get("amount")
-                        cur = p.get("currency")
-                        if amt and cur:
-                            cost = float(amt)
-                            if cur == "divine":
-                                cost *= trade_client.fetch_live_divine_rate()
+                        cost = trade_client.normalize_currency_to_chaos(p.get("amount"), p.get("currency"))
+                        if cost is not None:
                             prices.append(cost)
                     if prices:
-                        avg = sum(prices) / len(prices)
-                        if avg >= trade_client.fetch_live_divine_rate():
-                            price_str = f"{(avg / trade_client.fetch_live_divine_rate()):.1f} Divine Orbs"
+                        culled = cull_price_outliers(prices)
+                        avg = sum(culled) / len(culled)
+                        div_rate = trade_client.fetch_live_divine_rate()
+                        if avg >= div_rate:
+                            price_str = f"{(avg / div_rate):.1f} Divine Orbs"
                         else:
                             price_str = f"{int(avg)} Chaos Orbs"
 

@@ -13,7 +13,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Cinzel:wght@500;700;800&family=Outfit:wght@300;400;600;700;800&family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
   
   <!-- Styling -->
-  <link rel="stylesheet" href="style.css?v=3.2">
+  <link rel="stylesheet" href="style.css?v=4.0">
   <style>
     body {
       background-color: #0c0a09;
@@ -430,6 +430,8 @@
       </div>
     </header>
 
+    <div id="guildHeaderRibbonMount"></div>
+
     <!-- Collapsible Gothic Login Drawer -->
     <div id="loginDrawer" class="vault-stash-wrapper" style="display: none; max-width: 1200px; margin: 0 auto 20px auto; padding: 15px; border-color: #ffd700; box-sizing: border-box; background: rgba(12, 10, 9, 0.98); box-shadow: 0 10px 20px rgba(0,0,0,0.8); position: relative; z-index: 20;">
       <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px dashed rgba(197,168,128,0.25); padding-bottom: 8px; margin-bottom: 12px;">
@@ -485,9 +487,10 @@
     <!-- Styled absolutely via JS -->
   </div>
 
-  <!-- Script logics -->
+  <!-- Shared Guild Core & Script logics -->
+  <script src="guild-core.js?v=4.0"></script>
   <script>
-    const SUPABASE_URL = "https://qqljadcpxsubawmzkecl.supabase.co";
+    const SUPABASE_URL = "https://ofa-online.onrender.com/api/glg-vault";
     const SUPABASE_ANON_KEY = "sb_publishable_T8G6w3OtwXRG_cXd_-h9YQ_s8U9iDnx";
     const GUILD_WRITE_KEY = "BCU5C-reDUecvjLm4tV6QkGVvTGbX-Uyuyz5Xtpml5A";
     // Loaded dynamically from Supabase at runtime
@@ -495,14 +498,14 @@
     let PROFILES_LIST = ["baoRunner", "Chaz", "Creg", "HuneyButta", "pseudofro", "Radiocommander", "Smooth", "Petejohn"];
 
     const DEFAULT_PASSCODE_HASHES = {
-      "baorunner": "f00bf0465d1fede533b97579707f2557931fcf992d37eacbec7f034edd50c2ec", // bao79
-      "chaz": "ddb17e5b8507c3a861fe23bfc9a38a3ac6462cf0ed331f2cc2ae8b8e587683de", // chz42
-      "creg": "01dcef73763a5e49774bff772269f818be1ceb86600b486668ac7a659b06463a", // crg88
-      "huneybutta": "b042927dd1b6249c78655880ab617219dcb971b5176fabdac61c626614340a42", // hny13
-      "pseudofro": "394d29b7998e3510c930746d15e2a61d5cb87a08f0fb59ad94d0b8212fae0d80", // psd64
-      "radiocommander": "1bc844f5e006387edaf2de438063666b0c21c72dfd4636666d6db2b64cd6bf9b", // rad75
-      "smooth": "9741cb6124b4184fa4d7c24400a9d35079bdc3ea98c59590af05b15f1da3cd62", // smh27
-      "petejohn": "61cd970e71bf78349a0c6a501a3d7944a70a7ac4c2f8f3b639efc7c9bd60511d" // pet33
+      "baorunner": "f00bf0465d1fede533b97579707f2557931fcf992d37eacbec7f034edd50c2ec",
+      "chaz": "ddb17e5b8507c3a861fe23bfc9a38a3ac6462cf0ed331f2cc2ae8b8e587683de",
+      "creg": "01dcef73763a5e49774bff772269f818be1ceb86600b486668ac7a659b06463a",
+      "huneybutta": "b042927dd1b6249c78655880ab617219dcb971b5176fabdac61c626614340a42",
+      "pseudofro": "394d29b7998e3510c930746d15e2a61d5cb87a08f0fb59ad94d0b8212fae0d80",
+      "radiocommander": "1bc844f5e006387edaf2de438063666b0c21c72dfd4636666d6db2b64cd6bf9b",
+      "smooth": "9741cb6124b4184fa4d7c24400a9d35079bdc3ea98c59590af05b15f1da3cd62",
+      "petejohn": "61cd970e71bf78349a0c6a501a3d7944a70a7ac4c2f8f3b639efc7c9bd60511d"
     };
 
     const QUEST_MAPPING = {
@@ -522,14 +525,31 @@
         "A Crown of Stone"
       ],
       "Act 3": [
-        "Legacy of the Vaal"
+        "Legacy of the Vaal",
+        "The Drowned City",
+        "The Matlan Waterways",
+        "Aggorat & The Vaal Seed"
       ],
       "Act 4": [
-        "The Search"
+        "The Search",
+        "Shattered Isles of Ngamakanui",
+        "The Hall of Storms"
+      ],
+      "Act 5": [
+        "Karui Archipelago",
+        "Ashen Shores of Tukohama",
+        "The Crimson Crucible"
+      ],
+      "Act 6": [
+        "Peak of the Conquerors",
+        "Siege of the Highgate Bastion",
+        "The Shattered Crown"
       ],
       "Endgame": [
         "Cataclysm's Wake",
-        "The Pinnacle of Flame"
+        "The Pinnacle of Flame",
+        "Conquerors of Wraeclast — Waystone Push",
+        "The Atlas Nexus & Arbiter of Ash"
       ]
     };
 
@@ -592,6 +612,9 @@
         if (loginBtn) loginBtn.textContent = "👤 GUILDMATE LOGIN";
         const passcode = document.getElementById("loginPasscode");
         if (passcode) passcode.value = "";
+      }
+      if (window.GuildCore?.auth?.renderGuildHeaderRibbon) {
+        window.GuildCore.auth.renderGuildHeaderRibbon("guildHeaderRibbonMount", "room");
       }
     }
 
@@ -865,10 +888,10 @@
                   
                   <div style="font-size: 0.62rem; color: #cbd5e1; line-height: 1.45; display: flex; flex-direction: column; gap: 8px; font-family: 'Outfit', sans-serif;">
                     <div>
-                      <strong style="color: #ffd700;">1. Download Path of Building (Community Fork):</strong><br>
-                      If you do not have it, download the official software tool from GitHub releases:<br>
-                      <a href="https://github.com/PathofBuildingCommunity/PathOfBuilding/releases" target="_blank" style="color: #58a6ff; text-decoration: underline; font-weight: bold; display: inline-flex; align-items: center; gap: 3px; margin-top: 3px;">
-                        🔗 Download PoB Community Fork ➔
+                      <strong style="color: #ffd700;">1. Download Path of Building (PoE 2 Community Fork):</strong><br>
+                      If you do not have it, download the official PoE 2 release from GitHub:<br>
+                      <a href="https://github.com/PathofBuildingCommunity/PathOfBuilding-PoE2/releases" target="_blank" style="color: #58a6ff; text-decoration: underline; font-weight: bold; display: inline-flex; align-items: center; gap: 3px; margin-top: 3px;">
+                        🔗 Download PoB PoE 2 Community Fork ➔
                       </a>
                     </div>
                     
@@ -955,6 +978,19 @@
             </div>
             
           </div> <!-- Close glass-chambers-panel -->
+
+          <!-- 1.0 Barcade Trophy Case, Conqueror Faction & Armory Rack -->
+          <div id="chambersProfileIntegrationPanel" class="glass-chambers-panel" style="margin-top: 20px; border-color: rgba(255, 215, 0, 0.35);">
+            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid rgba(197,168,128,0.22); padding-bottom:8px; margin-bottom:14px; flex-wrap:wrap; gap:8px;">
+              <h3 style="margin:0; font-family:var(--font-header); font-size:1.1rem; color:#ffd700; letter-spacing:1px;">
+                ⚔️ BARCADE TROPHY CASE, FACTION &amp; ARMORY RACK
+              </h3>
+              <span id="chambersProfileSyncBadge" style="font-size:0.7rem; color:#94a3b8; font-family:'Outfit',sans-serif;">Loading profile...</span>
+            </div>
+            <div id="chambersProfileBody" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:14px;">
+              <div style="color:#94a3b8; font-size:0.8rem;">Fetching Conqueror 1.0 profile record...</div>
+            </div>
+          </div>
 
           <!-- Centered Trophy Stand at the bottom of the page -->
           <div id="trophyShelfContainer" style="width: 100%; max-width: 600px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 160px; position: relative; margin: 30px auto 10px auto;">
@@ -1082,6 +1118,117 @@
         }
       } else {
         drawPassiveConstellationMap(new DOMParser().parseFromString(`<Spec></Spec>`, "application/xml"));
+      }
+
+      loadChambersProfileIntegration(activeOwner, isMyProfile);
+    }
+
+    async function loadChambersProfileIntegration(owner, isMyProfile) {
+      const badge = document.getElementById("chambersProfileSyncBadge");
+      const body = document.getElementById("chambersProfileBody");
+      if (!body || !window.GuildCore?.profiles) return;
+
+      try {
+        let profile = await window.GuildCore.profiles.loadProfile(owner);
+        if (isMyProfile && profile && window.GuildCore.profiles.unlockAchievement(profile, "launch_pioneer")) {
+          profile = await window.GuildCore.profiles.saveProfile(owner, { achievements: profile.achievements });
+        }
+
+        // Cross-browser sightseeing PoB fallback if viewer has no localStorage pob_profile
+        if (!localStorage.getItem(`pob_profile_${owner.toLowerCase()}`) && profile?.pobSummary) {
+          localStorage.setItem(`pob_profile_${owner.toLowerCase()}`, JSON.stringify(profile.pobSummary));
+          calculateAndDrawProfileGauges(owner);
+          if (Array.isArray(profile.pobSummary.activeNodes)) {
+            const dummyXml = new DOMParser().parseFromString(`<Spec nodes="${profile.pobSummary.activeNodes.join(',')}"></Spec>`, "application/xml");
+            drawPassiveConstellationMap(dummyXml);
+          }
+        }
+
+        const stats = profile?.arcadeStats || {};
+        const eqWeapon = window.GuildCore.armory.getEquippedWeapon(profile);
+        const wBonuses = window.GuildCore.armory.computeWeaponBonuses(eqWeapon);
+        const factionMap = window.GuildCore.FACTIONS || {};
+        const activeFaction = factionMap[profile?.faction] || factionMap.Ezomyte || { badge: "🛡️ EZOMYTE", title: "Ezomyte Vanguard", bonuses: "" };
+        const esc = window.GuildCore.escapeHtml;
+
+        if (badge) {
+          badge.textContent = `${activeFaction.badge || activeFaction.title || profile?.faction || "Ezomyte"} • ${stats.totalRuns || 0} Runs • ${profile?.achievements?.length || 0}/${(window.GuildCore.ACHIEVEMENT_CATALOG || []).length} Badges`;
+          badge.style.color = "#c5a880";
+        }
+
+        const factionOptions = Object.keys(factionMap).map((fKey) => {
+          const f = factionMap[fKey];
+          const selected = (profile?.faction || "Ezomyte") === fKey;
+          return `<option value="${esc(fKey)}" ${selected ? "selected" : ""}>${esc(f.badge || fKey)} — ${esc(f.title || fKey)} (${esc(f.bonuses)})</option>`;
+        }).join("");
+
+        const achHtml = (window.GuildCore.ACHIEVEMENT_CATALOG || []).map((ach) => {
+          const unlocked = Array.isArray(profile?.achievements) && profile.achievements.includes(ach.id);
+          return `<div title="${esc(ach.name + ': ' + ach.desc)}" style="display:flex;align-items:center;gap:6px;padding:5px 8px;border-radius:5px;border:1px solid ${unlocked ? 'rgba(255,215,0,0.45)' : 'rgba(255,255,255,0.08)'};background:${unlocked ? 'rgba(255,215,0,0.09)' : 'rgba(12,10,9,0.5)'};opacity:${unlocked ? '1' : '0.45'};font-size:0.72rem;">
+            <span>${ach.icon}</span>
+            <span style="color:${unlocked ? '#ffd700' : '#94a3b8'};font-weight:600;">${esc(ach.name)}</span>
+          </div>`;
+        }).join("");
+
+        body.innerHTML = `
+          <div style="background:rgba(12,10,9,0.7);border:1px solid rgba(197,168,128,0.22);border-radius:6px;padding:12px;">
+            <div style="font-family:var(--font-header);color:#ffd700;font-size:0.85rem;margin-bottom:8px;">🕹️ PATH OF LOOTING 2 RECORD</div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:0.75rem;color:#cbd5e1;">
+              <div>🏆 Best Run: <strong style="color:#ffd700;">${Number(stats.bestRunChaos || 0).toLocaleString()}c</strong></div>
+              <div>🌊 Top Wave: <strong style="color:#38bdf8;">W${stats.highestWave || 0} (T${stats.highestWaystone || 1})</strong></div>
+              <div>🎮 Runs: <strong>${stats.totalRuns || 0}</strong></div>
+              <div>💀 Total Kills: <strong>${Number(stats.totalKills || 0).toLocaleString()}</strong></div>
+              <div>🦍 Bosses Slain: <strong style="color:#ef4444;">${stats.bossesSlain || 0}</strong></div>
+              <div>💰 Cregs Audited: <strong style="color:#ffd700;">${stats.cregsRobbed || 0}</strong></div>
+              <div>⚡ Fav Class: <strong>${esc(stats.bestClass || profile?.favoriteClass || "Shadow")}</strong></div>
+              <div>🧪 Lifetime Grind: <strong>${Number(stats.totalGrindChaos || 0).toLocaleString()}c</strong></div>
+            </div>
+          </div>
+
+          <div style="background:rgba(12,10,9,0.7);border:1px solid rgba(197,168,128,0.22);border-radius:6px;padding:12px;">
+            <div style="font-family:var(--font-header);color:#ffd700;font-size:0.85rem;margin-bottom:6px;">🗡️ EQUIPPED ARMORY &amp; FACTION</div>
+            ${eqWeapon ? `
+              <div style="padding:8px;border-radius:5px;background:rgba(28,22,16,0.9);border:1px solid rgba(255,215,0,0.35);margin-bottom:8px;">
+                <div style="font-weight:700;color:#ffd700;font-size:0.82rem;">${esc(eqWeapon.name)} <span style="font-size:0.7rem;color:#94a3b8;">(${esc(eqWeapon.rarity || "Normal")}${eqWeapon.corrupted ? " • Vaal Corrupted" : ""})</span></div>
+                <div style="font-size:0.7rem;color:#cbd5e1;margin-top:4px;">+${Math.round(wBonuses.dmgPct || 0)}% Dmg • +${Math.round(wBonuses.critChance || 0)}% Crit • +${Math.round(wBonuses.rarityPct || 0)}% IIR</div>
+              </div>
+            ` : `<div style="font-size:0.75rem;color:#94a3b8;margin-bottom:8px;">No Armory weapon equipped yet.</div>`}
+            <label style="display:block;font-size:0.68rem;color:#c5a880;text-transform:uppercase;margin-bottom:4px;">1.0 Conqueror Allegiance</label>
+            ${isMyProfile ? `
+              <select id="chambersFactionSelect" style="width:100%;background:#12100e;border:1px solid rgba(197,168,128,0.35);color:#ffd700;padding:6px;border-radius:4px;font-size:0.76rem;cursor:pointer;">
+                ${factionOptions}
+              </select>
+            ` : `
+              <div style="font-size:0.8rem;color:#ffd700;font-weight:700;">${esc(activeFaction.badge || activeFaction.title || "Ezomyte")} — <span style="color:#cbd5e1;font-weight:400;">${esc(activeFaction.bonuses)}</span></div>
+            `}
+          </div>
+
+          <div style="background:rgba(12,10,9,0.7);border:1px solid rgba(197,168,128,0.22);border-radius:6px;padding:12px;">
+            <div style="font-family:var(--font-header);color:#ffd700;font-size:0.85rem;margin-bottom:8px;">🏅 ACHIEVEMENT MEDALLIONS</div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+              ${achHtml}
+            </div>
+          </div>
+        `;
+
+        const factionSelect = document.getElementById("chambersFactionSelect");
+        if (factionSelect && isMyProfile) {
+          factionSelect.addEventListener("change", async () => {
+            const nextFaction = factionSelect.value;
+            if (badge) badge.textContent = "⏳ Saving faction allegiance...";
+            const updated = await window.GuildCore.profiles.saveProfile(owner, (curr) => {
+              const ach = Array.isArray(curr.achievements) ? [...curr.achievements] : [];
+              if (!ach.includes("launch_pioneer")) ach.push("launch_pioneer");
+              return { ...curr, faction: nextFaction, achievements: ach };
+            });
+            if (badge && updated) {
+              const f = factionMap[updated.faction] || activeFaction;
+              badge.textContent = `${f.badge || updated.faction} Saved!`;
+            }
+          });
+        }
+      } catch (err) {
+        console.warn("[Chambers] Failed loading integrated profile:", err);
       }
     }
 
@@ -2056,6 +2203,15 @@
         };
         
         localStorage.setItem(`pob_profile_${owner.toLowerCase()}`, JSON.stringify(calculatedBase));
+        if (window.GuildCore?.profiles) {
+          window.GuildCore.profiles.saveProfile(owner, {
+            pobSummary: {
+              ...calculatedBase,
+              activeNodes: activeNodes.slice(0, 260),
+              syncedAt: new Date().toISOString()
+            }
+          }).catch((e) => console.warn("Profile PoB summary sync deferred:", e));
+        }
         
         // Extract equipped items from POB slots
         const itemsById = {};
@@ -2700,7 +2856,7 @@ Context:
 - Format: "[Silly Title Description]" (e.g. "Sniper of Pure Empty Air", "Queen of Floor-Tanking Dead").
 - Respond with ONLY the title itself, no quotes, no extra words.`;
 
-        const resJson = await callSecureGeminiEdgeFunction(prompt, undefined, { maxOutputTokens: 20 }, "gemini-2.5-flash");
+        const resJson = await callSecureGeminiEdgeFunction(prompt, undefined, { maxOutputTokens: 20 }, "gemini-3.5-flash-lite");
         let titleText = resJson.candidates[0].content.parts[0].text.trim();
         titleText = titleText.replace(/^["']|["']$/g, "");
         banner.textContent = `🔮 "${titleText}"`;
@@ -3047,7 +3203,7 @@ Player Character class/ascendancy: ${pobClassStr || 'Exile'}.
 Incorporate the following player actions: "${details}".
 Extra structure & instructions: ${bardInstructions}`;
 
-        const res = await callSecureGeminiEdgeFunction(promptText);
+        const res = await callSecureGeminiEdgeFunction(promptText, undefined, undefined, "gemini-3.5-flash-lite");
         const narrative = res.candidates?.[0]?.content?.parts?.[0]?.text || "The bard's throat is dry... but your legacy remains recorded.";
         
         activeBardNarrativeText = narrative;
@@ -3217,15 +3373,15 @@ Musical Style: A solo medieval minstrel singing dramatic lyrics with a warm acou
       }
 
       resultsBox.style.display = "block";
-      resultsBox.innerHTML = `<span style="font-family: monospace; font-size: 0.72rem; color: #a2a1a0;">⌛ Auditing equipped loadouts and resistance caps against Aldur League mechanics...</span>`;
+      resultsBox.innerHTML = `<span style="font-family: monospace; font-size: 0.72rem; color: #a2a1a0;">⌛ Auditing equipped loadouts and resistance caps against Conquerors of Wraeclast 1.0 mechanics...</span>`;
       
       const owner = new URLSearchParams(window.location.search).get("user") || localStorage.getItem("loggedInUser") || "Creg";
       const charData = (window.charGearData && window.charGearData[owner.toLowerCase()]) || {};
       
-      const prompt = `You are an advanced build analyzer in Path of Exile 2. Under the Runes of Aldur League patch 0.5 mechanics, audit this player's active loadout. Fire Res: ${window.profileNetGauges?.fire_res || 0}%, Cold Res: ${window.profileNetGauges?.cold_res || 0}%, Lightning Res: ${window.profileNetGauges?.lightning_res || 0}%. Equipped items: ${JSON.stringify(charData)}. Give 3 short, high-priority, highly descriptive socketing, runic alloy, or ring recommendations to fix their worst gaps. Tone: Professional but direct. Return HTML markup tags directly.`;
+      const prompt = `You are an advanced build analyzer in Path of Exile 2 (Patch 1.0 Conquerors of Wraeclast). Audit this player's active loadout against 1.0 Pinnacle Bosses, Conqueror sieges, and Waystone tier defenses. Fire Res: ${window.profileNetGauges?.fire_res || 0}%, Cold Res: ${window.profileNetGauges?.cold_res || 0}%, Lightning Res: ${window.profileNetGauges?.lightning_res || 0}%. Equipped items: ${JSON.stringify(charData)}. Give 3 short, high-priority, highly descriptive socketing, Forgemark/runic alloy, or ring recommendations to fix their worst gaps. Tone: Professional but direct. Return HTML markup tags directly.`;
       
       try {
-        const res = await callSecureGeminiEdgeFunction(prompt);
+        const res = await callSecureGeminiEdgeFunction(prompt, undefined, undefined, "gemini-3.5-flash-lite");
         const text = res.candidates?.[0]?.content?.parts?.[0]?.text || "Analysis offline.";
         
         resultsBox.innerHTML = `
@@ -3304,7 +3460,8 @@ Musical Style: A solo medieval minstrel singing dramatic lyrics with a warm acou
       if (adminConfig) {
         try {
           const config = JSON.parse(adminConfig);
-          input.value = config[target] || "";
+          const entry = config[target];
+          input.value = typeof entry === "object" && entry !== null ? (entry.portrait_prompt || "") : (entry || "");
         } catch(e) {}
       }
     }
@@ -3336,7 +3493,10 @@ Musical Style: A solo medieval minstrel singing dramatic lyrics with a warm acou
         try { adminConfig = JSON.parse(localConfigRaw); } catch(e) {}
       }
       
-      adminConfig[target] = text;
+      const prevEntry = adminConfig[target];
+      adminConfig[target] = (prevEntry && typeof prevEntry === "object")
+        ? { ...prevEntry, portrait_prompt: text }
+        : { portrait_prompt: text };
       
       try {
         const payload = {

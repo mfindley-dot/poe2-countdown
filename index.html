@@ -27,7 +27,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Cinzel:wght@500;700;800&family=Inter:wght@300;400;600;700&family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
   
   <!-- Styling -->
-  <link rel="stylesheet" href="style.css?v=3.2">
+  <link rel="stylesheet" href="style.css?v=4.0">
 </head>
 <body>
 
@@ -87,6 +87,9 @@
       </div>
     </header>
 
+    <!-- Unified Cross-Site Guild Status Ribbon -->
+    <div id="guildHeaderRibbonMount"></div>
+
     <!-- Collapsible Gothic Login Drawer -->
     <div id="loginDrawer" class="vault-stash-wrapper" style="display: none; max-width: 1200px; margin: 15px auto 20px auto; padding: 15px; border-color: #ffd700; box-sizing: border-box; background: rgba(12, 10, 9, 0.98); box-shadow: 0 10px 20px rgba(0,0,0,0.8); position: relative; z-index: 20;">
       <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px dashed rgba(197,168,128,0.25); padding-bottom: 8px; margin-bottom: 12px;">
@@ -108,7 +111,7 @@
           <input type="password" id="loginPasscode" placeholder="••••" maxlength="8" style="background: #12100e; border: 1px solid rgba(197, 168, 128, 0.25); color: #cbd5e1; padding: 6px; border-radius: 4px; font-size: 0.75rem; width: 120px; outline: none; box-sizing: border-box; text-align: center; font-family: monospace;">
         </div>
         <button onclick="authenticateUser()" class="gothic-btn" style="border-color: #ffd700; color: #ffd700; font-weight: bold; font-size: 0.75rem; padding: 6px 15px; cursor: pointer; margin-top: auto; height: 32px;">
-          ⚡ ENTER MY ROOM
+          ⚡ UNLOCK PROFILE
         </button>
         <span id="loginError" style="font-size: 0.7rem; color: #ef4444; font-weight: bold; align-self: flex-end; margin-bottom: 8px; display: none;">❌ INVALID PASSCODE</span>
       </div>
@@ -117,7 +120,10 @@
         <div style="font-family: 'Outfit', sans-serif; font-size: 0.85rem; color: #cbd5e1; display: flex; align-items: center; gap: 8px;">
           <span style="font-size: 1.1rem;">🛡️</span> Logged in as: <strong class="text-gold" id="activeProfileLabel">Creg</strong>
         </div>
-        <div style="display: flex; gap: 10px;">
+        <div style="display: flex; gap: 10px; align-items: center;">
+          <button onclick="goToMyChamber()" class="gothic-btn" style="padding: 4px 12px; font-size: 0.7rem; border-color: #ffd700; color: #ffd700; cursor: pointer; font-weight: bold;">
+            🚪 ENTER MY CHAMBER
+          </button>
           <button onclick="logOutUser()" class="gothic-btn danger" style="padding: 4px 12px; font-size: 0.7rem; border-color: #ef4444; color: #ef4444; cursor: pointer; font-weight: bold;">
             🚪 LOG OUT
           </button>
@@ -127,6 +133,8 @@
 
     <!-- Main Content Area -->
     <main class="main-layout">
+      <!-- Conqueror Astrolabe & 1.0 Portal Animation Layer -->
+      <canvas id="countdownPortalCanvas"></canvas>
       
       <!-- Left Side: Days/Hours Globe (Styled like PoE Life Globe) -->
       <section class="gauge-column left-gauge">
@@ -166,12 +174,20 @@
 
         <!-- Live Countdown Text Overlay -->
         <div class="countdown-main-card">
-          <div class="milestone-title-badge text-gold" id="milestoneName">Patch 0.5.0 "Return of the Ancients"</div>
+          <div class="release-10-eyebrow">CONQUERORS OF WRAECLAST • OFFICIAL 1.0 LAUNCH</div>
+          <div class="milestone-title-badge text-gold" id="milestoneName">Path of Exile 2 Full 1.0 Release</div>
           <div class="clock-display">
             <span class="time-block" id="displayDays">00d</span> : 
             <span class="time-block" id="displayHours">00h</span> : 
             <span class="time-block" id="displayMinutes">00m</span> : 
             <span class="time-block" id="displaySeconds">00s</span>
+          </div>
+          <div class="local-launch-strip">
+            <div class="local-launch-badge" id="localLaunchBadge">COMPUTING YOUR LOCAL LAUNCH TIME...</div>
+            <div class="visitor-location-row">
+              <span id="visitorLocationMeta">🌍 Detecting regional timezone...</span>
+              <button type="button" class="tz-toggle-pill" id="btnToggleTimeZone" title="Switch between your local time and official 11:00 AM PST">SHOW PST</button>
+            </div>
           </div>
           <div class="time-status-message" id="timeStatusMessage">CALCULATING CORRELATION WITH THE COSMOS...</div>
         </div>
@@ -181,9 +197,9 @@
           <label for="milestoneSelect" class="sigil-label">CURRENT TARGET SIGIL:</label>
           <div class="custom-select-wrapper">
             <select id="milestoneSelect">
-              <option value="patch-050">Patch 0.5.0 "Return of the Ancients"</option>
-              <option value="league-1">PoE 2 League 1 "Wrath of the Karui"</option>
-              <option value="release-10">PoE 2 Full 1.0 Release</option>
+              <option value="release-10">PoE 2 Full 1.0 "Conquerors of Wraeclast"</option>
+              <option value="patch-050">Archive: Patch 0.5.0 "Return of the Ancients"</option>
+              <option value="league-1">Archive: EA League "Wrath of the Karui"</option>
             </select>
           </div>
         </div>
@@ -238,9 +254,10 @@
             </div>
 
             <!-- HUD Middle Settings Plaque (Pointer events active!) -->
-            <div class="hud-center-actions" style="pointer-events: auto !important; display: flex; gap: 8px; align-items: center; justify-content: center; z-index: 100;">
+            <div class="hud-center-actions" style="pointer-events: auto !important; display: flex; gap: 6px; align-items: center; justify-content: center; flex-wrap: wrap; z-index: 100;">
               <button id="btnToggleMute" class="mute-btn border-gold" style="font-size: 9px; padding: 3px 8px; background: rgba(21, 13, 4, 0.85); color: var(--gold-primary); cursor: pointer; border-radius: 4px;">🔇 SOUND: ON</button>
               <button id="btnToggleLabels" class="mute-btn border-gold" style="font-size: 9px; padding: 3px 8px; background: rgba(21, 13, 4, 0.85); color: var(--gold-primary); cursor: pointer; border-radius: 4px;">🏷️ SHOW ITEMS: ON</button>
+              <button id="btnToggleAimMode" class="mute-btn border-gold" style="font-size: 9px; padding: 3px 8px; background: rgba(21, 13, 4, 0.85); color: var(--gold-primary); cursor: pointer; border-radius: 4px;" title="Press Tab during combat to toggle Auto-Aim vs Cursor Aim">🎯 AIM: AUTO</button>
               <button id="btnPauseGame" class="pause-btn border-gold" style="font-size: 9px; padding: 3px 8px; background: rgba(21, 13, 4, 0.85); color: var(--gold-primary); cursor: pointer; font-weight: bold; border-radius: 4px;">⏸️ PAUSE</button>
               <button id="btnToggleTheatre" class="mute-btn border-gold" style="font-size: 9px; padding: 3px 8px; background: rgba(21, 13, 4, 0.85); color: var(--gold-primary); cursor: pointer; border-radius: 4px;">🎬 THEATRE: OFF</button>
               <button id="btnToggleFullscreen" class="mute-btn border-gold" style="font-size: 9px; padding: 3px 8px; background: rgba(21, 13, 4, 0.85); color: var(--gold-primary); cursor: pointer; border-radius: 4px;">🖥️ FULLSCREEN</button>
@@ -271,94 +288,115 @@
             </button>
           </div>
 
-          <!-- Pop-out Leaderboard Modal Overlay (Dimming backdrop) -->
+            <!-- Pop-out Leaderboard Modal Overlay (Dimming backdrop) -->
           <div id="leaderboardOverlayModal" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0, 0, 0, 0.85); display: flex; align-items: center; justify-content: center; z-index: 2000; opacity: 0; pointer-events: none; transition: opacity 0.3s ease; box-sizing: border-box;">
-            <div class="modal-content" style="background: var(--bg-panel); border: 3px solid #5c4033; border-radius: 12px; padding: 25px; width: 90%; max-width: 600px; box-shadow: 0 10px 30px rgba(0,0,0,0.9), inset 0 0 20px rgba(0,0,0,0.95); transform: scale(0.7); transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1); position: relative;">
+            <div class="modal-content" style="background: var(--bg-panel); border: 3px solid #5c4033; border-radius: 12px; padding: 25px; width: 94%; max-width: 780px; box-shadow: 0 10px 30px rgba(0,0,0,0.9), inset 0 0 20px rgba(0,0,0,0.95); transform: scale(0.7); transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1); position: relative;">
               
               <button id="btnCloseLeaderboard" style="position: absolute; top: 15px; right: 15px; background: transparent; border: none; color: #887864; font-size: 24px; cursor: pointer; transition: color 0.2s ease; outline: none; -webkit-tap-highlight-color: transparent;">✕</button>
               
               <!-- Leaderboard Panel inner content -->
               <div class="leaderboard-container" style="border: none !important; box-shadow: none !important; padding: 0 !important; background: transparent !important; margin: 0 !important;">
-                <h3 class="panel-title text-gold" style="margin-top: 0; margin-bottom: 15px; font-family: var(--font-header); font-size: 1.4rem; letter-spacing: 2px;">GUILD HALL LEADERBOARD</h3>
+                <h3 class="panel-title text-gold" style="margin-top: 0; margin-bottom: 12px; font-family: var(--font-header); font-size: 1.4rem; letter-spacing: 2px;">GUILD HALL LEADERBOARD</h3>
                 
-                <!-- Dual mode leaderboard tabs -->
-                <div class="leaderboard-tabs" style="margin-bottom: 15px;">
+                <!-- 4-mode leaderboard tabs -->
+                <div class="leaderboard-tabs" style="margin-bottom: 14px;">
                   <button class="tab-btn active-tab" id="btnTabTopRuns" style="-webkit-tap-highlight-color: transparent;">TOP RUNS</button>
                   <button class="tab-btn" id="btnTabTotalGrind" style="-webkit-tap-highlight-color: transparent;">TOTAL GRIND</button>
+                  <button class="tab-btn" id="btnTabShadowRuns" style="-webkit-tap-highlight-color: transparent;">🗡️ SHADOW 1.0</button>
+                  <button class="tab-btn" id="btnTabGuildHonors" style="-webkit-tap-highlight-color: transparent;">👑 GUILD HONORS</button>
                 </div>
                 
-                <div class="leaderboard-table-wrapper" style="max-height: 380px;">
+                <div class="leaderboard-table-wrapper" id="leaderboardTableWrap" style="max-height: 380px;">
                   <table class="leaderboard-table" id="leaderboardTable">
-                    <thead>
+                    <thead id="leaderboardHead">
                       <tr>
                         <th>RANK</th>
                         <th>EXILE</th>
                         <th>CLASS</th>
+                        <th>WEAPON / WAYSTONE</th>
+                        <th>WAVE</th>
                         <th>NET WORTH</th>
                       </tr>
                     </thead>
                     <tbody id="leaderboardBody">
                       <tr>
-                        <td colspan="4" class="center-text text-gold-faded">LOADING GUILD SCORES...</td>
+                        <td colspan="6" class="center-text text-gold-faded">LOADING GUILD SCORES...</td>
                       </tr>
                     </tbody>
                   </table>
                 </div>
+                <div id="guildHonorsGrid" class="guild-honors-grid hidden"></div>
               </div>
               
             </div>
           </div>
 
           <!-- Start Screen Overlay -->
-          <div class="game-start-screen" id="startScreen" style="display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 30px; background: rgba(10, 8, 6, 0.95);">
-            <img src="assets/images/logos/path-of-looting-2_logo.png" alt="Path of Looting 2" class="start-logo-img" style="max-width: 90%; max-height: 250px; margin-bottom: 25px; object-fit: contain; filter: drop-shadow(0 0 18px rgba(251, 191, 36, 0.45));" />
+          <div class="game-start-screen" id="startScreen" style="display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; background: rgba(10, 8, 6, 0.95);">
+            <img src="assets/images/logos/path-of-looting-2_logo.png" alt="Path of Looting 2" class="start-logo-img" style="max-width: 85%; max-height: 185px; margin-bottom: 14px; object-fit: contain; filter: drop-shadow(0 0 18px rgba(251, 191, 36, 0.45));" />
             
             <!-- Class Selection Relocated and Styled Elegantly Inside Start Screen -->
-            <div class="class-selector" style="margin-bottom: 30px; display: flex; flex-direction: column; align-items: center; gap: 12px; z-index: 20;">
-              <span class="text-gold-faded font-cinzel" style="font-size: 15px; letter-spacing: 1.5px; font-weight: bold;">CHOOSE YOUR EXILE:</span>
-              <div style="display: flex; gap: 18px;">
-                <button class="gothic-btn active-class font-cinzel" id="btnSelectRanger" style="padding: 10px 24px; font-size: 13px; font-weight: bold; cursor: pointer; min-width: 190px; -webkit-tap-highlight-color: transparent;">🏹 RANGER (Split Arrow)</button>
-                <button class="gothic-btn font-cinzel" id="btnSelectWitch" style="padding: 10px 24px; font-size: 13px; font-weight: bold; cursor: pointer; min-width: 190px; -webkit-tap-highlight-color: transparent;">🧙‍♀️ WITCH (Spark)</button>
+            <div class="class-selector" style="margin-bottom: 12px; display: flex; flex-direction: column; align-items: center; gap: 10px; z-index: 20;">
+              <span class="text-gold-faded font-cinzel" style="font-size: 14px; letter-spacing: 1.5px; font-weight: bold;">CHOOSE YOUR EXILE (1.0 ROSTER):</span>
+              <div class="class-selector-row">
+                <button class="gothic-btn shadow-class-btn font-cinzel" id="btnSelectShadow" style="padding: 9px 20px; font-size: 12.5px; font-weight: bold; cursor: pointer; min-width: 190px; -webkit-tap-highlight-color: transparent;">🗡️ SHADOW (1.0 NEW)</button>
+                <button class="gothic-btn active-class font-cinzel" id="btnSelectRanger" style="padding: 9px 20px; font-size: 12.5px; font-weight: bold; cursor: pointer; min-width: 190px; -webkit-tap-highlight-color: transparent;">🏹 RANGER (Split Arrow)</button>
+                <button class="gothic-btn font-cinzel" id="btnSelectWitch" style="padding: 9px 20px; font-size: 12.5px; font-weight: bold; cursor: pointer; min-width: 190px; -webkit-tap-highlight-color: transparent;">🧙‍♀️ WITCH (Spark &amp; Bone)</button>
               </div>
             </div>
 
-            <button class="gothic-btn border-gold start-btn-action font-16bit" id="btnShowInstructions" style="padding: 14px 44px; font-size: 14px; font-weight: bold; letter-spacing: 2px;">START THE GRIND</button>
-            <button class="gothic-btn border-gold font-16bit" id="btnLobbyFullscreen" style="margin-top: 12px; padding: 8px 22px; font-size: 10px; font-weight: bold; letter-spacing: 1px; cursor: pointer; -webkit-tap-highlight-color: transparent; background: rgba(21, 13, 4, 0.85); color: var(--gold-primary);">🖥️ FULLSCREEN MODE</button>
+            <div class="class-kit-preview" id="classKitPreview">
+              <strong>🏹 RANGER:</strong> Fires piercing 3-arrow Split Arrow fans • <strong>E:</strong> 8-Arrow Spreadshot • <strong>Space:</strong> Dodge Roll
+            </div>
+
+            <div class="waystone-bar" id="waystoneSelectorBar">
+              <span class="text-gold-faded font-cinzel" style="font-size: 11px; font-weight: bold;">ATLAS WAYSTONE:</span>
+              <button class="waystone-pill active" data-tier="1">T1 STANDARD</button>
+              <button class="waystone-pill" data-tier="2">T2 CRUEL (+25% LOOT)</button>
+              <button class="waystone-pill" data-tier="3">T3 MERCILESS (+50%)</button>
+              <button class="waystone-pill" data-tier="4">T4 CORRUPTED (+75%)</button>
+              <button class="waystone-pill" data-tier="5">T5 PINNACLE (+100%)</button>
+            </div>
+
+            <div class="start-actions-row">
+              <button class="gothic-btn border-gold start-btn-action font-16bit" id="btnShowInstructions" style="padding: 13px 38px; font-size: 13px; font-weight: bold; letter-spacing: 2px;">START THE GRIND</button>
+              <button class="gothic-btn border-gold font-cinzel" id="btnOpenArmory" style="padding: 12px 22px; font-size: 12px; font-weight: bold; color: #fde68a;">⚔️ ARMORY &amp; FORGE</button>
+              <button class="gothic-btn border-gold font-16bit" id="btnLobbyFullscreen" style="padding: 12px 18px; font-size: 10px; font-weight: bold; letter-spacing: 1px; cursor: pointer; background: rgba(21, 13, 4, 0.85); color: var(--gold-primary);">🖥️ FULLSCREEN</button>
+            </div>
           </div>
 
           <!-- Instructions Screen Overlay -->
           <div class="game-start-screen hidden" id="instructionsScreen" style="display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 25px; background: rgba(10, 8, 6, 0.96);">
-            <img src="assets/images/logos/path-of-looting-2_logo.png" alt="Path of Looting 2" class="start-logo-img" style="max-width: 60%; max-height: 80px; margin-bottom: 12px; object-fit: contain; filter: drop-shadow(0 0 10px rgba(251, 191, 36, 0.35));" />
-            <h3 class="font-16bit text-gold" style="font-size: 12px; margin-bottom: 12px; letter-spacing: 1px;">COOPERATIVE ARCADE GUIDE</h3>
+            <img src="assets/images/logos/path-of-looting-2_logo.png" alt="Path of Looting 2" class="start-logo-img" style="max-width: 60%; max-height: 75px; margin-bottom: 10px; object-fit: contain; filter: drop-shadow(0 0 10px rgba(251, 191, 36, 0.35));" />
+            <h3 class="font-16bit text-gold" style="font-size: 12px; margin-bottom: 10px; letter-spacing: 1px;">CONQUERORS OF WRAECLAST • SURVIVOR GUIDE</h3>
             
-            <div class="start-instructions border-gold" style="margin-bottom: 15px;">
+            <div class="start-instructions border-gold" style="margin-bottom: 14px;">
               <div class="instruction-item">
-                <span class="inst-icon">🧙‍♀️</span>
+                <span class="inst-icon">🗡️</span>
                 <div>
-                  <strong>Witch (Necromancer)</strong>: Auto-fires chaotic bouncing <strong>Sparks</strong> that seek out the closest targets.
+                  <strong>Shadow (1.0 Launch Class)</strong>: Twin <strong>Viper Daggers</strong> poison foes. Press <strong>E</strong> for <strong>Shroud &amp; Ambush</strong>: turn unseen, build Darkness, spawn a Shade clone, lay Dormant Traps, then Ambush for guaranteed Crits &amp; sequential detonations!
                 </div>
               </div>
               <div class="instruction-item">
                 <span class="inst-icon">🏹</span>
                 <div>
-                  <strong>Ranger (Split Arrow)</strong>: Fires a piercing 3-arrow fan in the direction of your movement or nearest target.
+                  <strong>Ranger (Deadeye/Pathfinder)</strong>: Fires piercing <strong>Split Arrows</strong>. Press <strong>E</strong> for an 8-arrow <strong>Spreadshot</strong> fan and <strong>Space</strong> to Dodge Roll!
                 </div>
               </div>
               <div class="instruction-item">
-                <span class="inst-icon">💀</span>
+                <span class="inst-icon">🧙‍♀️</span>
                 <div>
-                  <strong>Survivability</strong>: Avoid cold ghosts (freezing lasers) and the Act 2 Gorilla Boss's <strong>Pillar of Doom</strong> shockwaves!
+                  <strong>Witch (Infernalist/Blood Mage)</strong>: Launches homing-arc <strong>Sparks</strong> with Energy Shield protection. Press <strong>E</strong> for <strong>Bone-Chaos Nova</strong>!
                 </div>
               </div>
               <div class="instruction-item">
-                <span class="inst-icon">🪙</span>
+                <span class="inst-icon">⚔️</span>
                 <div>
-                  <strong>Guild Banker Event</strong>: Spawns when Reserves hit 100 EX! Hit Creg the Banker to beat currency out of him before he teleports!
+                  <strong>Loot, Weapons &amp; Shrines</strong>: Collect XP shards, touch Conqueror Shrines, slay Rare Elites &amp; Bosses for <strong>PoE 2 Weapons</strong>, and press <strong>Tab</strong> to toggle Auto-Aim / Cursor Aim!
                 </div>
               </div>
             </div>
             
-            <p class="start-callout text-gold-hover font-16bit" style="font-size: 11px; margin: 10px 0;">Choose your exile class above and begin the cooperational grind!</p>
             <button class="gothic-btn border-gold start-btn-action font-16bit" id="btnStartArcadeGame" style="padding: 12px 36px; font-size: 12px;">BEGIN THE GRIND</button>
           </div>
 
@@ -413,7 +451,15 @@
           <button id="btnToggleLeaderboard" class="gothic-btn leaderboard-toggle-btn">
             <div class="leaderboard-btn-label">
               <h3 class="panel-title text-gold" style="margin: 0; font-family: var(--font-header); font-size: 1.15rem; letter-spacing: 2px; font-weight: bold;">GUILD HALL LEADERBOARD</h3>
-              <span style="font-size: 0.72rem; color: #cbd5e1; margin-top: 4px; display: block;">Click to view top guild scores and cooperative grind!</span>
+              <span style="font-size: 0.72rem; color: #cbd5e1; margin-top: 4px; display: block;">Top Runs, Shadow 1.0 Rankings, Total Grind &amp; Guild Honors</span>
+            </div>
+          </button>
+
+          <!-- Armory & PoE 2 Weapon Forge Button -->
+          <button id="btnOpenArmorySidebar" class="gothic-btn leaderboard-toggle-btn" style="margin-top: 10px; border-color: #a855f7 !important;">
+            <div class="leaderboard-btn-label">
+              <h3 class="panel-title text-gold" style="margin: 0; font-family: var(--font-header); font-size: 1.1rem; letter-spacing: 2px; font-weight: bold;">⚔️ POE 2 WEAPON ARMORY</h3>
+              <span style="font-size: 0.72rem; color: #e9d5ff; margin-top: 4px; display: block;">Craft &amp; equip PoE 2 Daggers, Bows, Wands, Swords with your Stash!</span>
             </div>
           </button>
 
@@ -525,8 +571,8 @@
         <h2 class="panel-title text-gold">MEME PATCH NOTES GENERATOR</h2>
         <div class="patch-notes-box" id="patchNotesBox">
           <div class="patch-note-card">
-            <span class="patch-note-version">PATCH 0.5.0 PREDICTION:</span>
-            <p class="patch-note-text">"Cyclone AOE radius reduced by another 12% to maintain historic melee despair traditions."</p>
+            <span class="patch-note-version">PATCH 1.0 "CONQUERORS OF WRAECLAST":</span>
+            <p class="patch-note-text">"Shadow players now enter Stealth seamlessly. Their IRL guildmates still cannot find them on Discord."</p>
           </div>
         </div>
         <button class="gothic-btn border-gold" id="nextPatchNoteBtn">
@@ -637,83 +683,51 @@
     </div>
   </div>
 
+  <!-- PoE 2 Common Weapons Armory & Currency Forge Modal -->
+  <div id="armoryOverlayModal" class="armory-overlay-modal hidden">
+    <div class="armory-modal-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(212,175,55,0.3);padding-bottom:10px;">
+        <div>
+          <h3 class="text-gold" style="margin:0;font-family:var(--font-header);letter-spacing:2px;">⚔️ EXILE ARMORY &amp; CURRENCY FORGE</h3>
+          <span style="font-size:0.75rem;color:#cbd5e1;">Loot common PoE 2 weapons from Elites &amp; Bosses, then craft them using your Lifetime Stash! (Bounded meta-progression)</span>
+        </div>
+        <button id="btnCloseArmory" style="background:none;border:none;color:#94a3b8;font-size:1.5rem;cursor:pointer;">✕</button>
+      </div>
+      <div id="armoryStatusMsg" style="margin-top:8px;font-size:0.78rem;color:#fde68a;min-height:18px;"></div>
+      <div class="armory-grid-layout">
+        <div class="armory-pane">
+          <h4 class="armory-pane-title">SELECTED / EQUIPPED WEAPON</h4>
+          <div id="armorySelectedCard"></div>
+          <div id="armoryBoundedSummary" style="margin-top:10px;font-size:0.72rem;color:#94a3b8;"></div>
+        </div>
+        <div class="armory-pane">
+          <h4 class="armory-pane-title">LIFETIME STASH FORGE</h4>
+          <div class="forge-orb-grid" id="armoryForgeButtons"></div>
+        </div>
+        <div class="armory-pane">
+          <h4 class="armory-pane-title">ARMORY RACK (<span id="armoryCountLabel">0</span>)</h4>
+          <div class="armory-stash-list" id="armoryWeaponList"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Core Javascript -->
-  <script src="app.js?v=3.2"></script>
-  <script src="game.js?v=3.2"></script>
+  <script src="guild-core.js?v=4.0"></script>
+  <script src="armory-ui.js?v=4.0"></script>
+  <script src="app.js?v=4.0"></script>
+  <script src="game.js?v=4.0"></script>
 
-  <!-- Login & Authentication Helpers for Countdown Lobby -->
+  <!-- Unified Guild Authentication Helpers for Countdown Lobby -->
   <script>
-    const SUPABASE_URL = "https://qqljadcpxsubawmzkecl.supabase.co";
-    const SUPABASE_ANON_KEY = "sb_publishable_T8G6w3OtwXRG_cXd_-h9YQ_s8U9iDnx";
-
-    let PROFILES_LIST = ["baoRunner", "Chaz", "Creg", "HuneyButta", "pseudofro", "Radiocommander", "Smooth", "Petejohn"];
-
-    let userPasscodeHashes = {
-      "baorunner": "f00bf0465d1fede533b97579707f2557931fcf992d37eacbec7f034edd50c2ec", // bao79
-      "chaz": "ddb17e5b8507c3a861fe23bfc9a38a3ac6462cf0ed331f2cc2ae8b8e587683de", // chz42
-      "creg": "01dcef73763a5e49774bff772269f818be1ceb86600b486668ac7a659b06463a", // crg88
-      "huneybutta": "b042927dd1b6249c78655880ab617219dcb971b5176fabdac61c626614340a42", // hny13
-      "pseudofro": "394d29b7998e3510c930746d15e2a61d5cb87a08f0fb59ad94d0b8212fae0d80", // psd64
-      "radiocommander": "1bc844f5e006387edaf2de438063666b0c21c72dfd4636666d6db2b64cd6bf9b", // rad75
-      "smooth": "9741cb6124b4184fa4d7c24400a9d35079bdc3ea98c59590af05b15f1da3cd62", // smh27
-      "petejohn": "61cd970e71bf78349a0c6a501a3d7944a70a7ac4c2f8f3b639efc7c9bd60511d" // pet33
-    };
-
-    async function loadLiveProfiles() {
-      try {
-        const response = await fetch(`${SUPABASE_URL}/rest/v1/poe2_guild_vault?name=eq.__GUILD_PASSCODES__&select=*`, {
-          headers: {
-            "apikey": SUPABASE_ANON_KEY,
-            "Authorization": `Bearer ${SUPABASE_ANON_KEY}`
-          }
-        });
-        if (response.ok) {
-          const rows = await response.json();
-          if (rows && rows.length > 0 && rows[0].data) {
-            const data = rows[0].data;
-            userPasscodeHashes = { ...userPasscodeHashes, ...data };
-            if (data.__EXILES_LIST__) {
-              PROFILES_LIST = data.__EXILES_LIST__;
-            } else {
-              const keys = Object.keys(data).filter(k => k !== "__EXILES_LIST__");
-              keys.forEach(k => {
-                const capitalized = k.charAt(0).toUpperCase() + k.slice(1);
-                if (!PROFILES_LIST.map(p => p.toLowerCase()).includes(k)) {
-                  PROFILES_LIST.push(capitalized);
-                }
-              });
-            }
-          }
-        }
-      } catch(e) {
-        console.warn("Failed to load live profiles:", e);
-      }
-      populateLoginProfiles();
-    }
-
-    async function sha256(message) {
-      const msgBuffer = new TextEncoder().encode(message);
-      const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer);
-      const hashArray = Array.from(new Uint8Array(hashBuffer));
-      return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
-    }
-
     function toggleLoginDrawer(show) {
       const drawer = document.getElementById("loginDrawer");
       if (!drawer) return;
-      
-      const loggedInUser = localStorage.getItem("loggedInUser");
-      if (loggedInUser && show !== false) {
-        // If already logged in, redirect straight to their personal quarters room!
-        window.location.href = `room.html?user=${loggedInUser.toLowerCase()}`;
-        return;
-      }
-      
+
       const isVisible = drawer.style.display === "block";
       const targetShow = show !== undefined ? show : !isVisible;
-      
       drawer.style.display = targetShow ? "block" : "none";
-      
+
       if (targetShow) {
         populateLoginProfiles();
         updateLoginUIState();
@@ -722,15 +736,17 @@
 
     function populateLoginProfiles() {
       const select = document.getElementById("loginProfileSelect");
-      if (!select) return;
-      
+      if (!select || !window.GuildCore) return;
+      const list = GuildCore.auth.getExilesList();
+      const prev = select.value;
       select.innerHTML = "";
-      PROFILES_LIST.forEach(profile => {
+      list.forEach((profile) => {
         const opt = document.createElement("option");
         opt.value = profile.toLowerCase();
         opt.textContent = profile;
         select.appendChild(opt);
       });
+      if (prev) select.value = prev;
     }
 
     function updateLoginUIState() {
@@ -739,10 +755,10 @@
       const label = document.getElementById("activeProfileLabel");
       const error = document.getElementById("loginError");
       const loginBtn = document.getElementById("btnToggleLoginDrawer");
-      
+
       if (error) error.style.display = "none";
-      const loggedInUser = localStorage.getItem("loggedInUser");
-      
+      const loggedInUser = window.GuildCore ? GuildCore.auth.getLoggedInUser() : (localStorage.getItem("loggedInUser") || "");
+
       if (loggedInUser) {
         if (form) form.style.display = "none";
         if (state) state.style.display = "flex";
@@ -755,15 +771,9 @@
         const passcode = document.getElementById("loginPasscode");
         if (passcode) passcode.value = "";
       }
-      
-      // Update game submission prompt if game UI exists
-      const lobbyPrompt = document.getElementById("leaderboardLoginPrompt");
-      if (lobbyPrompt) {
-        if (loggedInUser) {
-          lobbyPrompt.innerHTML = `🛡️ LOGGED IN AS: <span id="lblSubmitPlayerName" style="color: #ffd700;">${loggedInUser}</span>`;
-        } else {
-          lobbyPrompt.innerHTML = `⚠️ YOU MUST BE LOGGED IN TO SUBMIT LOOT.`;
-        }
+
+      if (window.GuildCore) {
+        GuildCore.auth.renderGuildHeaderRibbon("guildHeaderRibbonMount", "index");
       }
     }
 
@@ -771,23 +781,17 @@
       const profileSelect = document.getElementById("loginProfileSelect");
       const passcodeField = document.getElementById("loginPasscode");
       const error = document.getElementById("loginError");
-      
-      if (!profileSelect || !passcodeField) return;
-      
-      const profile = profileSelect.value.toLowerCase();
-      const name = profileSelect.options[profileSelect.selectedIndex].text;
-      const passcode = passcodeField.value.trim();
-      
-      if (!passcode) return;
-      
-      const hash = await sha256(passcode);
-      const expectedHash = userPasscodeHashes[profile];
-      
-      if (hash === expectedHash) {
-        localStorage.setItem("loggedInUser", name);
+      if (!profileSelect || !passcodeField || !window.GuildCore) return;
+
+      const res = await GuildCore.auth.authenticate(profileSelect.value, passcodeField.value);
+      if (res.ok) {
         updateLoginUIState();
         toggleLoginDrawer(false);
-        window.location.href = `room.html?user=${profile}`;
+        // Never redirect away so active arcade runs or death-screen submissions stay intact!
+        await GuildCore.profiles.loadProfile(res.handle);
+        if (typeof window.onGuildProfileAuthenticated === "function") {
+          window.onGuildProfileAuthenticated(res.name);
+        }
       } else {
         if (error) error.style.display = "inline";
         passcodeField.value = "";
@@ -795,16 +799,29 @@
       }
     }
 
+    function goToMyChamber() {
+      const user = window.GuildCore ? GuildCore.auth.getLoggedInUser() : localStorage.getItem("loggedInUser");
+      if (user) {
+        window.location.href = `room.html?user=${encodeURIComponent(user.toLowerCase())}`;
+      } else {
+        window.location.href = "room.html";
+      }
+    }
+
     function logOutUser() {
-      localStorage.removeItem("loggedInUser");
+      if (window.GuildCore) GuildCore.auth.logOut();
+      else localStorage.removeItem("loggedInUser");
       updateLoginUIState();
       toggleLoginDrawer(false);
     }
 
-    // Initialize on page load
     document.addEventListener("DOMContentLoaded", async () => {
+      if (window.GuildCore) {
+        await GuildCore.auth.loadLivePasscodes();
+      }
+      populateLoginProfiles();
       updateLoginUIState();
-      await loadLiveProfiles();
+      window.addEventListener("guildAuthChanged", updateLoginUIState);
     });
   </script>
 </body>

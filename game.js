@@ -19,8 +19,8 @@ const canvas = document.getElementById("gameCanvas");
 const ctx = canvas.getContext("2d");
 ctx.imageSmoothingEnabled = false; // Retro pixel feel
 
-// Live serverless Supabase configuration (Pre-allocated for GLG Guild!)
-const SUPABASE_URL = "https://qqljadcpxsubawmzkecl.supabase.co";
+// Live Guild Vault REST API configuration (Hosted Persistent Backend)
+const SUPABASE_URL = "https://ofa-online.onrender.com/api/glg-vault";
 const SUPABASE_ANON_KEY = "sb_publishable_T8G6w3OtwXRG_cXd_-h9YQ_s8U9iDnx";
 const GUILD_WRITE_KEY = "BCU5C-reDUecvjLm4tV6QkGVvTGbX-Uyuyz5Xtpml5A";
 
@@ -42,11 +42,32 @@ const bgMusic = new Audio("music/the-grind-begins.mp3");
 const bossMusic = new Audio("music/monkey-boss-smash.mp3");
 const bankerMusic = new Audio("music/banker-stash-dash.mp3");
 const tavernMusic = new Audio("music/GLG_tavern_theme.mp3");
+let bankerMusicMissing = false;
+bankerMusic.addEventListener("error", () => {
+  bankerMusicMissing = true;
+});
 
 bgMusic.loop = true;
 bossMusic.loop = true;
 bankerMusic.loop = true;
 tavernMusic.loop = true;
+
+// Frame-rate independent Delta-Time tracking (normalized to 60fps baseline: dt60 = 1.0 at 60Hz)
+let lastFrameTime = performance.now();
+let dtSeconds = 1 / 60;
+let dt60 = 1.0;
+
+let aimMode = "auto"; // "auto" | "cursor" (toggle with Tab)
+let selectedWaystoneTier = 1; // 1..5
+let runStats = {
+  kills: 0,
+  bossesSlain: 0,
+  cregsRobbed: 0,
+  maxAleStacks: 0,
+  rampageKills: 0,
+  rampageTimer: 0,
+  ascendancy: null
+};
 
 // Music Mute and Crossfading States
 let musicMuted = false;
@@ -141,9 +162,13 @@ stashFrameImg.src = "assets/images/currency/stash-tab_frame.png";
 
 // Preload Player Character Sprites
 const PlayerSprites = {
-  ranger: new Image()
+  ranger: new Image(),
+  shadow: new Image(),
+  witch: new Image()
 };
 PlayerSprites.ranger.src = "assets/images/characters/ranger_spritesheet.png";
+PlayerSprites.shadow.src = "assets/images/characters/shadow_spritesheet.png";
+PlayerSprites.witch.src = "assets/images/characters/witch_spritesheet.png";
 
 // Preload Enemy Character Sprites
 const EnemySprites = {
@@ -542,6 +567,17 @@ let activeStashView = "run"; // "run", "lifetime", "guild"
 let globalOverallGuildChaos = 0; // Derived mathematically from online dreamlo entries
 
 function loadLifetimeStash() {
+  if (window.GLG_ARMORY_BRIDGE) {
+    const prof = window.GLG_ARMORY_BRIDGE.getSyncProfile();
+    if (prof && prof.lifetimeStash) {
+      Object.keys(lifetimeStash).forEach(key => {
+        if (typeof prof.lifetimeStash[key] === "number") {
+          lifetimeStash[key] = prof.lifetimeStash[key];
+        }
+      });
+      return;
+    }
+  }
   try {
     const data = localStorage.getItem("GLG_LIFETIME_STASH");
     if (data) {
@@ -564,6 +600,15 @@ function saveLifetimeStash() {
     console.error("Failed to save lifetime stash:", err);
   }
 }
+
+window.syncArmoryStashIntoGame = function (newStash) {
+  if (!newStash) return;
+  Object.keys(lifetimeStash).forEach(k => {
+    if (typeof newStash[k] === "number") lifetimeStash[k] = newStash[k];
+  });
+  saveLifetimeStash();
+  updateStashTabUI();
+};
 
 function formatStashQty(qty) {
   if (qty >= 1000000) {
@@ -603,24 +648,66 @@ let player = {
   vx: 0,
   vy: 0,
   speed: 3.1,
-  radius: 30,
+  radius: 22,
   class: "Ranger",
+  ascendancy: null,
   hp: 100,
   maxHp: 100,
+  es: 0,
+  maxEs: 0,
+  esRechargeTimer: 0,
   level: 1,
   xp: 0,
-  maxXp: 35, // balanced XP starting bound for 2-3 levelups before boss
+  maxXp: 28,
   lastShotTime: 0,
   shotCooldown: 280, // ms
-  damage: 6, // Ranger starting base damage
-  facingRight: true, // Ranger/Exile facing direction tracking
+  damage: 7,
+  critChance: 0.12,
+  critMult: 1.75,
+  poisonBonusPct: 0,
+  aoeScale: 1.0,
+  pickupRadius: 135,
+  rarityBonus: 0,
+  extraProjectiles: 0,
+  extraPierce: 0,
+  extraChain: 0,
+  cdrMult: 1.0,
+  invulnTimer: 0,
+  facingRight: true,
   lastDamageTime: 0,
   frozen: false,
   freezeTimer: 0,
   slowStacks: 0,
   slowTimer: 0,
   poisonRemaining: 0,
-  
+
+  // Active Skill & Support Gem ranks
+  skills: {
+    bladeVortex: 0,
+    lightningConduit: 0,
+    frostNova: 0,
+    trapChain: 0,
+    heraldOfPlague: 0,
+    vampiricLeech: 0
+  },
+  bladeVortexAngle: 0,
+  lastConduitTime: 0,
+  lastFrostNovaTime: 0,
+  lastAutoTrapTime: 0,
+
+  // Shadow 1.0 Stealth / Darkness / Shades / Traps
+  stealthTimer: 0,
+  darkness: 0,
+  maxDarkness: 30,
+  lastShroudTime: 0,
+  shroudCooldown: 5500,
+  extraTraps: 0,
+  maxShades: 1,
+
+  // Witch Nova
+  lastNovaTime: 0,
+  novaCooldown: 4500,
+
   // Dodge Roll properties (Spacebar dash)
   isRolling: false,
   rollTimer: 0,
@@ -628,12 +715,12 @@ let player = {
   rollVx: 0,
   rollVy: 0,
   lastRollTime: 0,
-  rollCooldown: 1000, // 1.0 second cooldown
+  rollCooldown: 1000,
   rollSpeedMultiplier: 1.95,
-  
-  // Active Spreadshot ability (E Key)
+
+  // Active Special ability (E Key)
   lastSpreadshotTime: 0,
-  spreadshotCooldown: 1500 // 1.5 second cooldown
+  spreadshotCooldown: 1500
 };
 
 // Keyboard state
@@ -642,33 +729,99 @@ const keys = {
   ArrowUp: false, ArrowLeft: false, ArrowDown: false, ArrowRight: false
 };
 
-// Witch & Ranger configurations
+function applyEquippedWeaponAndFactionBonuses() {
+  const bonuses = (window.GLG_ARMORY_BRIDGE && window.GLG_ARMORY_BRIDGE.getEquippedWeaponBonuses()) || {};
+  const prof = window.GLG_ARMORY_BRIDGE ? window.GLG_ARMORY_BRIDGE.getSyncProfile() : null;
+  const faction = prof ? prof.faction : "Ezomyte";
+
+  let dmgMult = 1 + (bonuses.dmgPct || 0) / 100 + (faction === "Karui" ? 0.05 : 0);
+  let spdMult = 1 + (bonuses.moveSpdPct || 0) / 100 + (faction === "Maraketh" ? 0.04 : 0);
+  let atkMult = 1 + (bonuses.atkSpdPct || 0) / 100;
+
+  player.damage = Math.max(4, Math.round(player.damage * dmgMult * 10) / 10);
+  player.speed = Math.round(player.speed * spdMult * 100) / 100;
+  player.shotCooldown = Math.max(120, Math.round(player.shotCooldown / atkMult));
+  player.maxHp += (bonuses.flatHp || 0) + (faction === "Ezomyte" ? 10 : 0);
+  player.hp = player.maxHp;
+  player.maxEs += (bonuses.flatEs || 0) + (faction === "Ezomyte" ? 8 : 0);
+  player.es = player.maxEs;
+  player.critChance = Math.min(0.75, player.critChance + (bonuses.critChance || 0) / 100 + (faction === "Maraketh" ? 0.05 : 0));
+  player.critMult += (bonuses.critMult || 0) / 100;
+  player.poisonBonusPct = (bonuses.poisonDmgPct || 0);
+  player.aoeScale = 1 + (bonuses.aoePct || 0) / 100;
+  player.rarityBonus = bonuses.rarityPct || 0;
+  player.cdrMult = Math.max(0.75, 1 - (bonuses.cdrPct || 0) / 100);
+  player.rollCooldown = Math.round(1000 * player.cdrMult);
+  player.extraProjectiles = bonuses.extraProjectiles || 0;
+  player.extraPierce = bonuses.pierceBonus || 0;
+  player.extraChain = bonuses.chainBonus || 0;
+  player.extraTraps = bonuses.extraTraps || 0;
+}
+
+function updateClassSelectionUI(selectedClass) {
+  const btnShadow = document.getElementById("btnSelectShadow");
+  const btnRanger = document.getElementById("btnSelectRanger");
+  const btnWitch = document.getElementById("btnSelectWitch");
+  const preview = document.getElementById("classKitPreview");
+
+  if (btnShadow) btnShadow.classList.toggle("active-class", selectedClass === "Shadow");
+  if (btnRanger) btnRanger.classList.toggle("active-class", selectedClass === "Ranger");
+  if (btnWitch) btnWitch.classList.toggle("active-class", selectedClass === "Witch");
+
+  if (preview) {
+    if (selectedClass === "Shadow") {
+      preview.innerHTML = `<strong style="color:#e879f9;">🗡️ SHADOW (1.0 NEW):</strong> Twin piercing Venom Daggers + melee slash • <strong>E:</strong> Shroud Stealth, Spectral Shade, Dormant Traps &amp; guaranteed-Crit Ambush • <strong>Space:</strong> Shadow Step`;
+    } else if (selectedClass === "Witch") {
+      preview.innerHTML = `<strong style="color:#67e8f9;">🧙‍♀️ WITCH:</strong> Homing-arc Sparks + Energy Shield • <strong>E:</strong> Bone-Chaos Nova + Despair Curse (+25% dmg taken) • <strong>Space:</strong> Arcane Blink`;
+    } else {
+      preview.innerHTML = `<strong style="color:#fde68a;">🏹 RANGER:</strong> Piercing 3-arrow Split Arrow fan • <strong>E:</strong> 8-Arrow Spreadshot • <strong>Space:</strong> Dodge Roll`;
+    }
+  }
+}
+
+function setShadowClass() {
+  player.class = "Shadow";
+  player.maxHp = 95;
+  player.hp = 95;
+  player.maxEs = 20;
+  player.es = 20;
+  player.speed = 3.45;
+  player.damage = 8.5;
+  player.shotCooldown = 300;
+  player.critChance = 0.22;
+  player.critMult = 2.0;
+  applyEquippedWeaponAndFactionBonuses();
+  updateClassSelectionUI("Shadow");
+}
+
 function setWitchClass() {
   player.class = "Witch";
-  player.maxHp = 90;
-  player.hp = 90;
-  player.speed = 2.6;
-  player.damage = 9; // Witch starting base damage (half damage for early wave resilience)
-  player.shotCooldown = 480;
-  
-  const btnWitch = document.getElementById("btnSelectWitch");
-  const btnRanger = document.getElementById("btnSelectRanger");
-  if (btnWitch) btnWitch.classList.add("active-class");
-  if (btnRanger) btnRanger.classList.remove("active-class");
+  player.maxHp = 85;
+  player.hp = 85;
+  player.maxEs = 35;
+  player.es = 35;
+  player.speed = 2.85;
+  player.damage = 10;
+  player.shotCooldown = 390;
+  player.critChance = 0.14;
+  player.critMult = 1.75;
+  applyEquippedWeaponAndFactionBonuses();
+  updateClassSelectionUI("Witch");
 }
 
 function setRangerClass() {
   player.class = "Ranger";
   player.maxHp = 100;
   player.hp = 100;
-  player.speed = 3.1;
-  player.damage = 6; // Ranger starting base damage (half damage for early wave resilience)
-  player.shotCooldown = 280;
-  
-  const btnWitch = document.getElementById("btnSelectWitch");
-  const btnRanger = document.getElementById("btnSelectRanger");
-  if (btnRanger) btnRanger.classList.add("active-class");
-  if (btnWitch) btnWitch.classList.remove("active-class");
+  player.maxEs = 10;
+  player.es = 10;
+  player.speed = 3.15;
+  player.damage = 7;
+  player.shotCooldown = 270;
+  player.critChance = 0.15;
+  player.critMult = 1.8;
+  applyEquippedWeaponAndFactionBonuses();
+  updateClassSelectionUI("Ranger");
 }
 
 // ==========================================================================
@@ -679,6 +832,12 @@ let projectiles = [];
 let enemyProjectiles = [];
 let enemies = [];
 let groundLoot = [];
+let xpGems = [];
+let shades = [];
+let dormantTraps = [];
+let trapDetonateQueue = [];
+let shrines = [];
+let bloodRunes = [];
 let particleEffects = [];
 let activeApeBoss = null;
 let delayedSlams = [];
@@ -691,64 +850,80 @@ let baseEnemyCount = 4;
 let enemyWorthMultiplier = 1.0;
 
 class GameProjectile {
-  constructor(x, y, vx, vy, color, damage, isSpark = false) {
+  constructor(x, y, vx, vy, color, damage, isSpark = false, opts = {}) {
     this.x = x;
     this.y = y;
     this.vx = vx;
     this.vy = vy;
-    this.radius = 4;
+    this.radius = opts.radius || 4.5;
     this.color = color;
     this.damage = damage;
     this.isSpark = isSpark;
+    this.isDagger = !!opts.isDagger;
+    this.isCrit = !!opts.isCrit;
+    this.appliesPoison = !!opts.appliesPoison;
+    this.appliesDespair = !!opts.appliesDespair;
     this.sparkAge = 0;
     this.sparkChangeDirTime = 0;
     this.active = true;
-    this.piercing = !isSpark; // Ranger arrows pierce once
-    this.pierceCount = isSpark ? 0 : 2;
+    this.piercing = opts.pierceCount !== undefined ? opts.pierceCount > 0 : !isSpark;
+    this.pierceCount = opts.pierceCount !== undefined ? opts.pierceCount : (isSpark ? 0 : 2);
+    this.chainCount = opts.chainCount !== undefined ? opts.chainCount : (isSpark ? 1 : 0);
+    this.hitEnemyIds = new Set();
   }
 
   update() {
     if (this.isSpark) {
-      this.sparkAge++;
-      // Sparks bounce around chaoticly
+      this.sparkAge += dt60;
       if (this.sparkAge > this.sparkChangeDirTime) {
-        const angle = Math.random() * Math.PI * 2;
-        const speed = 4.2;
-        this.vx = Math.cos(angle) * speed;
-        this.vy = Math.sin(angle) * speed;
-        this.sparkChangeDirTime = this.sparkAge + 15 + Math.floor(Math.random() * 20);
+        // Gentle homing bias toward nearest enemy within 220px
+        let targetAngle = Math.random() * Math.PI * 2;
+        let nearest = null;
+        let bestDist = 240;
+        for (let i = 0; i < enemies.length; i++) {
+          const e = enemies[i];
+          if (!e.active || e.isDead || this.hitEnemyIds.has(e)) continue;
+          const d = Math.hypot(e.x - this.x, e.y - this.y);
+          if (d < bestDist) {
+            bestDist = d;
+            nearest = e;
+          }
+        }
+        if (nearest) {
+          targetAngle = Math.atan2(nearest.y - this.y, nearest.x - this.x) + (Math.random() - 0.5) * 0.7;
+        }
+        const speed = 4.6;
+        this.vx = Math.cos(targetAngle) * speed;
+        this.vy = Math.sin(targetAngle) * speed;
+        this.sparkChangeDirTime = this.sparkAge + 14 + Math.floor(Math.random() * 14);
       }
-      
-      // Bounce off boundaries
+
       if (this.x <= 0 || this.x >= canvas.width) this.vx = -this.vx;
-      if (this.y <= 0 || this.y >= canvas.height) this.vy = -this.vy;
+      if (this.y <= 360 || this.y >= canvas.height) this.vy = -this.vy;
     }
-    
-    this.x += this.vx;
-    this.y += this.vy;
-    
-    // Boundary check
-    if (this.x < 0 || this.x > canvas.width || this.y < 0 || this.y > canvas.height) {
+
+    this.x += this.vx * dt60;
+    this.y += this.vy * dt60;
+
+    if (this.x < -10 || this.x > canvas.width + 10 || this.y < -10 || this.y > canvas.height + 10) {
       if (!this.isSpark) this.active = false;
     }
-    
-    // Spark maximum age
-    if (this.isSpark && this.sparkAge > 180) {
+
+    if (this.isSpark && this.sparkAge > 170) {
       this.active = false;
     }
-    
-    // Spawn gorgeous glowing projectile trail particles! (glowing cyan/blue tails matching the Pitch Frame)
-    if (this.active && Math.random() < 0.45) {
+
+    if (this.active && Math.random() < 0.4) {
       particleEffects.push({
         isProjectileTrail: true,
         x: this.x - this.vx * 0.3,
         y: this.y - this.vy * 0.3,
         vx: (Math.random() - 0.5) * 0.3,
         vy: (Math.random() - 0.5) * 0.3,
-        radius: Math.random() * 2.8 + 1.2,
+        radius: Math.random() * 2.5 + 1.1,
         color: this.color,
         age: 0,
-        maxAge: 12 + Math.floor(Math.random() * 12)
+        maxAge: 10 + Math.floor(Math.random() * 10)
       });
     }
   }
@@ -761,94 +936,122 @@ class GameProjectile {
       ctx.shadowColor = this.color;
       ctx.shadowBlur = 8;
       ctx.fill();
-      ctx.shadowBlur = 0; // reset
+      ctx.shadowBlur = 0;
+    } else if (this.isDagger) {
+      const angle = Math.atan2(this.vy, this.vx);
+      ctx.save();
+      ctx.translate(this.x, this.y);
+      ctx.rotate(angle);
+      ctx.shadowColor = this.isCrit ? "#e879f9" : "#34d399";
+      ctx.shadowBlur = 9;
+      ctx.beginPath();
+      ctx.moveTo(-8, -2.5);
+      ctx.lineTo(10, 0);
+      ctx.lineTo(-8, 2.5);
+      ctx.closePath();
+      ctx.fillStyle = this.color;
+      ctx.fill();
+      ctx.restore();
     } else {
       const angle = Math.atan2(this.vy, this.vx);
       ctx.save();
       ctx.translate(this.x, this.y);
       ctx.rotate(angle);
-      
-      ctx.shadowColor = "#38bdf8";
+
+      ctx.shadowColor = this.color || "#38bdf8";
       ctx.shadowBlur = 8;
-      
-      // Draw elongated glowing arrow shaft
+
       ctx.beginPath();
       ctx.moveTo(-10, 0);
       ctx.lineTo(6, 0);
-      ctx.strokeStyle = "#38bdf8";
+      ctx.strokeStyle = this.color || "#38bdf8";
       ctx.lineWidth = 2.2;
       ctx.lineCap = "round";
       ctx.stroke();
-      
-      // Draw arrowhead
+
       ctx.beginPath();
       ctx.moveTo(6, 0);
       ctx.lineTo(1, -4);
       ctx.moveTo(6, 0);
       ctx.lineTo(1, 4);
-      ctx.strokeStyle = "#38bdf8";
+      ctx.strokeStyle = this.color || "#38bdf8";
       ctx.lineWidth = 2.2;
       ctx.stroke();
-      
+
       ctx.restore();
     }
   }
 }
 
 // Enemy Class
+const ELITE_MODIFIERS = ["Hasted", "Armoured", "Frostweaver", "Soul Eater", "Wealthy"];
+
 class Enemy {
-  constructor(x, y, type) {
+  constructor(x, y, type, isElite = false) {
     this.x = x;
     this.y = y;
-    this.type = type; // "spider", "ghost", "ape"
-    
+    this.type = type; // "spider", "ghost", "zombie", "zealot", "ape", "banker"
+    this.isElite = !!isElite;
+    this.eliteMod = this.isElite ? ELITE_MODIFIERS[Math.floor(Math.random() * ELITE_MODIFIERS.length)] : null;
+    this.isBoss = (type === "ape");
+
     this.vx = 0;
     this.vy = 0;
     this.active = true;
-    
+    this.poisonDmg = 0;
+    this.poisonTimer = 0;
+    this.despairTimer = 0;
+    this.chillTimer = 0;
+
     // Sprite animation states
     this.animFrame = 0;
     this.animTick = 0;
     this.isDead = false;
     this.deathTimer = 0;
-    
-    // Stats base on types
+
+    const tierHpMult = 1 + (selectedWaystoneTier - 1) * 0.28;
+    const tierSpdMult = 1 + (selectedWaystoneTier - 1) * 0.05;
+
     if (type === "spider") {
-      this.radius = 55;
-      this.hp = 50 + (wave * 3.0); // doubled early base health and wave scaling
+      this.radius = 22;
+      this.hp = (45 + wave * 4.5) * tierHpMult;
       this.maxHp = this.hp;
-      this.speed = 1.6 + Math.random() * 0.4; // boosted speed for early tension
-      this.color = "#4b5563"; // slate grey
-      this.damage = 3; // reduced from 8 to make poison-dot tick survivable!
-    } 
-    else if (type === "ghost") {
-      this.radius = 65;
-      this.hp = 90 + (wave * 5.0); // doubled early base health and wave scaling
+      this.speed = (1.6 + Math.random() * 0.35) * tierSpdMult;
+      this.color = "#4b5563";
+      this.damage = 4;
+    } else if (type === "ghost") {
+      this.radius = 24;
+      this.hp = (80 + wave * 6.5) * tierHpMult;
       this.maxHp = this.hp;
-      this.speed = 1.1; // boosted speed for early tension
-      this.color = "#a5f3fc"; // glowing freeze cyan
-      this.damage = 7; // reduced from 12
+      this.speed = 1.15 * tierSpdMult;
+      this.color = "#a5f3fc";
+      this.damage = 7;
       this.lastFreezeBeamTime = 0;
       this.beamCharging = false;
       this.beamChargeTimer = 0;
       this.beamTargetAngle = 0;
-    } 
-    else if (type === "zombie") {
-      this.radius = 60;
-      this.hp = 70 + (wave * 4.0); // doubled early base health and wave scaling
+    } else if (type === "zombie") {
+      this.radius = 24;
+      this.hp = (62 + wave * 5.0) * tierHpMult;
       this.maxHp = this.hp;
-      this.speed = 1.3 + Math.random() * 0.3; // boosted speed for early tension
-      this.color = "#15803d"; // green zombie
+      this.speed = (1.3 + Math.random() * 0.3) * tierSpdMult;
+      this.color = "#15803d";
       this.damage = 5;
-    }
-    else if (type === "ape") {
-      // The pillar of doom Boss!
-      this.radius = 80; // Scaled to 80 to match 270px visual size
-      this.hp = 1200 + (wave * 300); // Massive boss HP (up from 350+100) to create a long strategic encounter
+    } else if (type === "zealot") {
+      this.radius = 24;
+      this.hp = (95 + wave * 7.5) * tierHpMult;
       this.maxHp = this.hp;
-      this.speed = 0.75;
-      this.color = "#7c2d12"; // dark brick red ape
-      this.damage = 20; // reduced from 30
+      this.speed = 1.2 * tierSpdMult;
+      this.color = "#dc2626";
+      this.damage = 8;
+      this.lastBloodRuneTime = Date.now() - 1500;
+    } else if (type === "ape") {
+      this.radius = 54;
+      this.hp = (1150 + wave * 280) * tierHpMult;
+      this.maxHp = this.hp;
+      this.speed = 0.78 * tierSpdMult;
+      this.color = "#7c2d12";
+      this.damage = 18;
       this.lastSlamTime = Date.now();
       this.slamCharging = false;
       this.slamTargetX = 0;
@@ -865,32 +1068,34 @@ class Enemy {
       this.superLeapTimer = 0;
       this.superLeapTargetX = null;
       this.superLeapTargetY = null;
-      
-      // Enrage state
       this.enraged = false;
       this.isEnrageCasting = false;
       this.enrageTimer = 0;
- 
-      // Cinematic intro and Combo State Machine
       this.introActive = true;
       this.introHPProgress = 0;
       this.comboState = "idle";
       this.comboTimer = 0;
       this.comboStep = 0;
       this.currentCombo = null;
-      this.lastComboTime = Date.now() + 2000; // wait 2s after intro
-    }
-    else if (type === "banker") {
-      // Creg the Guild Banker!
-      this.radius = 65;
-      this.hp = 200; // slightly lower HP so beating loot out of him is faster
+      this.lastComboTime = Date.now() + 2000;
+    } else if (type === "banker") {
+      this.radius = 28;
+      this.hp = 200;
       this.maxHp = this.hp;
-      this.speed = player.speed * 1.05; // catchable speed (down from 1.25 + 0.4)
-      this.color = "#fbbf24"; // Golden amber
-      this.damage = 0; // Banker does not attack player
-      this.bankerTimer = 1500; // 25 seconds stay (increased from 10 seconds!)
+      this.speed = player.speed * 1.05;
+      this.color = "#fbbf24";
+      this.damage = 0;
+      this.bankerTimer = 1500;
       this.bounceY = 0;
       this.isBoss = false;
+    }
+
+    if (this.isElite && type !== "ape" && type !== "banker") {
+      this.hp *= 2.8;
+      this.maxHp = this.hp;
+      this.radius += 5;
+      if (this.eliteMod === "Hasted") this.speed *= 1.35;
+      if (this.eliteMod === "Armoured") this.hp *= 1.35, (this.maxHp = this.hp);
     }
   }
 
@@ -898,119 +1103,144 @@ class Enemy {
     if (this.isDead) {
       this.vx = 0;
       this.vy = 0;
-      this.deathTimer--;
+      this.deathTimer -= dt60;
       if (this.deathTimer <= 0) {
         this.active = false;
       }
       return;
     }
-    
-    // Sprite animation tick
-    this.animTick++;
+
+    // Status ailments on enemies (Shadow Poison DoT, Despair, Chill)
+    if (this.poisonTimer > 0 && this.poisonDmg > 0) {
+      this.hp -= this.poisonDmg * dtSeconds;
+      this.poisonTimer -= dtSeconds;
+    }
+    if (this.despairTimer > 0) this.despairTimer -= dtSeconds;
+    if (this.chillTimer > 0) this.chillTimer -= dtSeconds;
+
+    this.animTick += dt60;
     const animInterval = (this.isBoss || this.type === "ape") ? 4 : 6;
     if (this.animTick >= animInterval) {
       this.animTick = 0;
       this.animFrame = (this.animFrame + 1) % 8;
     }
 
-    // Frozen player? They still move towards player
-    const dx = player.x - this.x;
-    const dy = player.y - this.y;
+    // Determine aggro target (Shadow Shades taunt nearby mobs; Stealth breaks tracking outside 105px!)
+    let targetX = player.x;
+    let targetY = player.y;
+    let distracted = false;
+    if (shades.length > 0 && this.type !== "banker") {
+      let bestShade = null;
+      let bestD = this.isBoss ? 220 : 320;
+      for (let i = 0; i < shades.length; i++) {
+        const sd = Math.hypot(shades[i].x - this.x, shades[i].y - this.y);
+        if (sd < bestD) {
+          bestD = sd;
+          bestShade = shades[i];
+        }
+      }
+      if (bestShade) {
+        targetX = bestShade.x;
+        targetY = bestShade.y;
+      }
+    }
+
+    const dx = targetX - this.x;
+    const dy = targetY - this.y;
     const dist = Math.sqrt(dx * dx + dy * dy);
-    
-    if (dist > 2) {
-      this.vx = (dx / dist) * this.speed;
-      this.vy = (dy / dist) * this.speed;
+
+    if (player.stealthTimer > 0 && targetX === player.x && dist > 105 && !this.isBoss && this.type !== "banker") {
+      distracted = true;
+    }
+
+    const effectiveSpeed = this.speed * (this.chillTimer > 0 ? 0.65 : 1.0);
+    if (distracted) {
+      const wander = Math.sin(Date.now() * 0.002 + this.x * 0.03);
+      this.vx = Math.cos(wander) * effectiveSpeed * 0.35;
+      this.vy = Math.sin(wander) * effectiveSpeed * 0.35;
+    } else if (dist > 2) {
+      this.vx = (dx / dist) * effectiveSpeed;
+      this.vy = (dy / dist) * effectiveSpeed;
     } else {
       this.vx = 0;
       this.vy = 0;
     }
 
     if (this.type === "spider") {
-      this.x += this.vx;
-      this.y += this.vy;
-      
-      // Little comical hops occasionally while moving!
+      this.x += this.vx * dt60;
+      this.y += this.vy * dt60;
       const isMoving = (this.vx !== 0 || this.vy !== 0);
       if (isMoving && !this.isDead) {
         this.bounceY = Math.abs(Math.sin((this.animFrame + this.x * 0.05) * 0.9)) * 5;
       } else {
         this.bounceY = 0;
       }
-    } 
-    else if (this.type === "zombie") {
-      this.x += this.vx;
-      this.y += this.vy;
-    }
-    else if (this.type === "ghost") {
+    } else if (this.type === "zombie") {
+      this.x += this.vx * dt60;
+      this.y += this.vy * dt60;
+    } else if (this.type === "zealot") {
       const now = Date.now();
-      
+      if (dist < 260 && !distracted) {
+        this.vx *= 0.25;
+        this.vy *= 0.25;
+        if (now - this.lastBloodRuneTime > 4200) {
+          this.lastBloodRuneTime = now;
+          bloodRunes.push({
+            x: player.x + (Math.random() * 40 - 20),
+            y: Math.max(380, player.y + (Math.random() * 40 - 20)),
+            radius: 48,
+            timer: 1.25,
+            maxTimer: 1.25,
+            damage: 11 + Math.floor(wave * 0.4)
+          });
+        }
+      }
+      this.x += this.vx * dt60;
+      this.y += this.vy * dt60;
+    } else if (this.type === "ghost") {
+      const now = Date.now();
       if (this.beamCharging) {
-        this.beamChargeTimer++;
-        
-        // Stops moving while charging
+        this.beamChargeTimer += dt60;
         this.vx = 0;
         this.vy = 0;
-        
-        if (this.beamChargeTimer > 45) { // 0.75 second charge
+        if (this.beamChargeTimer > 45) {
           this.beamCharging = false;
           this.beamChargeTimer = 0;
           this.lastFreezeBeamTime = now;
-          
-          // Fire Freezing Projectile!
           fireGhostProjectile(this.x, this.y, this.beamTargetAngle);
         }
-      } 
-      else if (now - this.lastFreezeBeamTime > 3500 && dist < 220) { // charges beam if close
+      } else if (!distracted && now - this.lastFreezeBeamTime > 3500 && dist < 240) {
         this.beamCharging = true;
         this.beamChargeTimer = 0;
         this.beamTargetAngle = Math.atan2(dy, dx);
-      } 
-      else {
-        this.x += this.vx;
-        this.y += this.vy;
+      } else {
+        this.x += this.vx * dt60;
+        this.y += this.vy * dt60;
       }
-    } 
-    else if (this.type === "ape") {
+    } else if (this.type === "ape") {
       const now = Date.now();
-      
-      // 0. Cinematic Intro check
       if (this.introActive) {
-        // Fall down dramatically from sky!
         const targetY = 440;
-        
         if (this.y < targetY) {
-          // Rapid vertical drop (meteor style!)
-          this.y += 18;
-          
-          // Calculate HP bar fill progress ratio dynamically based on falling distance from Y=-350 to Y=440
+          this.y += 18 * dt60;
           this.introHPProgress = Math.min(1.0, Math.max(0.0, (this.y - (-350)) / (440 - (-350))));
-          
           if (this.y >= targetY) {
             this.y = targetY;
             this.introHPProgress = 1.0;
-            
-            // Severe camera shake rumble on impact!
             triggerCameraShake(35, 20);
-            
-            // Translucent red damage flash vignette for visual impact
             damageFlashIntensity = 0.6;
-            
-            // Spawn 4 massive expanding shockwave rings around his feet shadow (purely visual, hasHitPlayer = true)
             for (let i = 0; i < 4; i++) {
               particleEffects.push({
                 isSlamRing: true,
                 x: this.x,
-                y: this.y + 60, // Align with feet shadow
-                radius: (80 + i * 18) * 0.6, // Reduced by 40%
+                y: this.y + 60,
+                radius: (80 + i * 18) * 0.6,
                 color: i % 2 === 0 ? "rgba(239, 68, 68, 0.45)" : "rgba(251, 191, 36, 0.45)",
                 age: 0,
                 maxAge: 35 + i * 5,
-                hasHitPlayer: true // Purely visual, does not damage player on spawn landing
+                hasHitPlayer: true
               });
             }
-            
-            // Spawn 16 stone-grey debris particles exploding in all directions
             for (let i = 0; i < 16; i++) {
               const angle = (i / 16) * Math.PI * 2;
               const spd = 4 + Math.random() * 8;
@@ -1018,20 +1248,16 @@ class Enemy {
                 x: this.x,
                 y: this.y + 60,
                 vx: Math.cos(angle) * spd,
-                vy: Math.sin(angle) * spd * 0.45, // Flatten for 2D perspective shadow depth
+                vy: Math.sin(angle) * spd * 0.45,
                 radius: 3 + Math.random() * 5,
-                color: "#78716c", // Stone dust grey
+                color: "#78716c",
                 age: 0,
                 maxAge: 25 + Math.random() * 15
               });
             }
-            
             if (!gameMuted) {
-              try {
-                playSynthRoarSound();
-              } catch (e) {}
+              try { playSynthRoarSound(); } catch (e) {}
             }
-            
             particleEffects.push({
               x: this.x,
               y: this.y - 100,
@@ -1040,12 +1266,11 @@ class Enemy {
               age: 0,
               maxAge: 90
             });
-            
             this.introActive = false;
             this.lastComboTime = now;
           }
         }
-        return; // Skip standard AI updates while in intro!
+        return;
       }
       
       // 1. Enrage state check (Invincible phase-change enrage transition when <= 1/3 HP)
@@ -1465,9 +1690,9 @@ class Enemy {
       }
 
       if (this.isLeaping) {
-        this.leapTimer--;
+        this.leapTimer -= dt60;
         
-        const pct = (this.leapMaxTime - this.leapTimer) / this.leapMaxTime;
+        const pct = Math.min(1, (this.leapMaxTime - this.leapTimer) / this.leapMaxTime);
         this.x = this.leapStartX + (this.leapEndX - this.leapStartX) * pct;
         
         const arcY = Math.sin(pct * Math.PI) * 200;
@@ -1515,10 +1740,10 @@ class Enemy {
       }
 
       if (this.isRolling) {
-        this.rollTimer--;
+        this.rollTimer -= dt60;
         
-        this.x += this.rollVx;
-        this.y += this.rollVy;
+        this.x += this.rollVx * dt60;
+        this.y += this.rollVy * dt60;
         
         const forestLoaded = forestBgFrames.length > 0 && forestBgFrames[0].complete && forestBgFrames[0].naturalWidth > 0;
         const minY = forestLoaded ? 360 + this.radius : this.radius;
@@ -1571,7 +1796,7 @@ class Enemy {
         }
       }
       else if (this.slamCharging) {
-        this.slamChargeTimer++;
+        this.slamChargeTimer += dt60;
         this.vx = 0;
         this.vy = 0;
         
@@ -1660,8 +1885,8 @@ class Enemy {
         }
       } 
       else {
-        this.x += this.vx;
-        this.y += this.vy;
+        this.x += this.vx * dt60;
+        this.y += this.vy * dt60;
         
         this.x = Math.max(this.radius, Math.min(canvas.width - this.radius, this.x));
         const forestLoaded = forestBgFrames.length > 0 && forestBgFrames[0].complete && forestBgFrames[0].naturalWidth > 0;
@@ -1704,7 +1929,7 @@ class Enemy {
       }
     }
     else if (this.type === "banker") {
-      this.bankerTimer--;
+      this.bankerTimer -= dt60;
       
       if (this.bankerTimer <= 60) {
         // Stop moving and channel TP scroll escape animation!
@@ -1745,8 +1970,8 @@ class Enemy {
           this.vy = 0;
         }
         
-        this.x += this.vx;
-        this.y += this.vy;
+        this.x += this.vx * dt60;
+        this.y += this.vy * dt60;
         
         // Edge clamping
         this.x = Math.max(this.radius, Math.min(canvas.width - this.radius, this.x));
@@ -1789,6 +2014,43 @@ class Enemy {
 
   draw() {
     ctx.save();
+
+    // Shadow 1.0 Stealth Detection Ring indicator
+    if (player.stealthTimer > 0 && !this.isDead && this.type !== "ape" && this.type !== "banker") {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, 105, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(239, 68, 68, 0.22)";
+      ctx.setLineDash([5, 5]);
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Rare / Elite Monster golden aura & nameplate
+    if (this.isElite && !this.isDead) {
+      ctx.save();
+      const pulse = 0.55 + Math.sin(Date.now() * 0.008) * 0.25;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.radius + 10, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(250, 204, 21, ${pulse})`;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      ctx.fillStyle = "#fde047";
+      ctx.font = "bold 9px Cinzel";
+      ctx.textAlign = "center";
+      ctx.fillText(`★ ${this.eliteMod || "ELITE"}`, this.x, this.y - this.radius - 16);
+      ctx.restore();
+    }
+
+    // Despair Curse visual ring
+    if (!this.isDead && this.despairTimer > 0) {
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.radius + 4, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(192, 132, 252, 0.75)";
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+    }
     
     // Draw super leap targeting decal under players/bosses
     if (this.type === "ape" && this.isSuperLeaping && this.superLeapTimer > 0) {
@@ -2162,6 +2424,32 @@ class Enemy {
       ctx.fillStyle = "#10b981"; // Healthy reserves green
       ctx.fillRect(this.x - barW/2, this.y - this.radius - 12, barW * pct, barH);
     }
+    else if (this.type === "zealot") {
+      // Vaal Blood Zealot custom pixel-gothic silhouette
+      ctx.beginPath();
+      ctx.ellipse(this.x, this.y + 22, 16, 6, 0, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(0,0,0,0.4)";
+      ctx.fill();
+
+      ctx.fillStyle = this.isDead ? "#450a0a" : "#7f1d1d";
+      ctx.strokeStyle = "#f87171";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(this.x, this.y - 24);
+      ctx.lineTo(this.x + 16, this.y + 16);
+      ctx.lineTo(this.x - 16, this.y + 16);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(this.x, this.y - 16, 8, 0, Math.PI * 2);
+      ctx.fillStyle = "#1c1917";
+      ctx.fill();
+      ctx.fillStyle = "#ef4444";
+      ctx.fillRect(this.x - 4, this.y - 18, 2.5, 2.5);
+      ctx.fillRect(this.x + 1.5, this.y - 18, 2.5, 2.5);
+    }
     
     ctx.restore();
   }
@@ -2321,8 +2609,8 @@ class EnemyProjectile {
   }
 
   update() {
-    this.x += this.vx;
-    this.y += this.vy;
+    this.x += this.vx * dt60;
+    this.y += this.vy * dt60;
     
     // Spawn custom frost trail particles! (increased rate and nicer look)
     if (Math.random() < 0.75) {
@@ -2442,59 +2730,116 @@ function getDistanceToSegment(px, py, x1, y1, x2, y2) {
 // 5. THE POE MINIGAME LOOT GENERATION TABLE
 // ==========================================================================
 
-function rollMobLoot(x, y, isBoss = false) {
-  // Calculate raw drop probability
-  // Boss always drops 3 items
-  const rollCount = isBoss ? 3 : 1;
-  const dropChance = isBoss ? 1.0 : (0.08 + (wave * 0.005)); // drops item on 8% of mobs
-  
+// Magnetized XP Soul Shards
+class XpGem {
+  constructor(x, y, value = 1, isRare = false) {
+    this.x = x;
+    this.y = y;
+    this.value = value;
+    this.isRare = isRare;
+    this.active = true;
+    this.age = 0;
+  }
+
+  update() {
+    this.age += dt60;
+    const dx = player.x - this.x;
+    const dy = player.y - this.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist < player.pickupRadius) {
+      const pullSpeed = Math.min(9.5, 4.5 + (player.pickupRadius - dist) * 0.06);
+      if (dist > 2) {
+        this.x += (dx / dist) * pullSpeed * dt60;
+        this.y += (dy / dist) * pullSpeed * dt60;
+      }
+    }
+    if (dist < player.radius + 12) {
+      this.active = false;
+      awardXp(this.value);
+    }
+  }
+
+  draw() {
+    const bob = Math.sin(this.age * 0.14) * 2;
+    ctx.save();
+    ctx.translate(this.x, this.y + bob);
+    ctx.fillStyle = this.isRare ? "#fbbf24" : "#38bdf8";
+    ctx.shadowColor = this.isRare ? "#f59e0b" : "#0ea5e9";
+    ctx.shadowBlur = 7;
+    ctx.beginPath();
+    ctx.moveTo(0, -5);
+    ctx.lineTo(4, 0);
+    ctx.lineTo(0, 5);
+    ctx.lineTo(-4, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function getEffectiveRarityBonus() {
+  const aleStacks = typeof window.getGuildAleStacks === "function" ? window.getGuildAleStacks() : 0;
+  runStats.maxAleStacks = Math.max(runStats.maxAleStacks, aleStacks);
+  const rampageIIR = runStats.rampageKills >= 50 ? 12 : 0;
+  return (player.rarityBonus || 0) + aleStacks * 15 + (selectedWaystoneTier - 1) * 25 + rampageIIR;
+}
+
+function dropWeaponFromKill(x, y, source) {
+  if (!window.GuildCore || !window.GLG_ARMORY_BRIDGE) return;
+  const chance = source === "boss" ? 1.0 : 0.35;
+  if (Math.random() > chance) return;
+  const weapon = GuildCore.armory.rollWeaponDrop(wave, source, getEffectiveRarityBonus());
+  GLG_ARMORY_BRIDGE.grantDroppedWeapon(weapon);
+
+  particleEffects.push({
+    x,
+    y: y - 24,
+    text: `⚔️ LOOTED: ${weapon.rarity.toUpperCase()} ${weapon.name}!`,
+    color: weapon.rarity === "Rare" ? "#fde047" : weapon.rarity === "Magic" ? "#93c5fd" : "#e2e8f0",
+    age: 0,
+    maxAge: 110
+  });
+  if (!gameMuted) playDivineAudioFallback();
+}
+
+function rollMobLoot(x, y, isBoss = false, isElite = false) {
+  const aleStacks = typeof window.getGuildAleStacks === "function" ? window.getGuildAleStacks() : 0;
+  const rollCount = isBoss ? 4 : isElite ? 2 : 1;
+  const baseChance = isBoss || isElite ? 1.0 : Math.min(0.32, 0.08 + wave * 0.006 + aleStacks * 0.025 + (selectedWaystoneTier - 1) * 0.02);
+  const rarityShift = Math.min(4.5, getEffectiveRarityBonus() / 35);
+
   for (let c = 0; c < rollCount; c++) {
-    if (Math.random() > dropChance && !isBoss) continue;
-    
-    const roll = Math.random() * 100;
+    if (Math.random() > baseChance && !isBoss && !isElite) continue;
+
+    const roll = Math.max(0, Math.random() * 100 - rarityShift * 1.4);
     let lootKey = "scroll";
-    
-    // Satisfying drop weights for all 11 currencies (calibrated for slower/premium feel):
-    // Mirror: 0.003%
-    // Divine: 0.4%
-    // Exalted: 1.2%
-    // Annulment: 2.0%
-    // Vaal: 4.0%
-    // Chaos: 12.0%
-    // Regal: 10.0%
-    // Alchemy: 15.0%
-    // Transmute: 15.0%
-    // Augmentation: 15.0%
-    // Scroll: Rest
-    
-    if (roll < 0.003) {
+
+    if (roll < 0.005 * (1 + rarityShift * 0.3)) {
       lootKey = "mirror";
-    } else if (roll < 0.403) {
+    } else if (roll < 0.55) {
       lootKey = "divine";
-    } else if (roll < 1.603) {
+    } else if (roll < 2.2) {
       lootKey = "exalted";
-    } else if (roll < 3.603) {
+    } else if (roll < 4.8) {
       lootKey = "annulment";
-    } else if (roll < 7.603) {
+    } else if (roll < 9.5) {
       lootKey = "vaal";
-    } else if (roll < 19.603) {
+    } else if (roll < 22.5) {
       lootKey = "chaos";
-    } else if (roll < 29.603) {
+    } else if (roll < 33.0) {
       lootKey = "regal";
-    } else if (roll < 44.603) {
+    } else if (roll < 48.0) {
       lootKey = "alchemy";
-    } else if (roll < 59.603) {
+    } else if (roll < 63.0) {
       lootKey = "transmute";
-    } else if (roll < 74.603) {
+    } else if (roll < 78.0) {
       lootKey = "augmentation";
     } else {
       lootKey = "scroll";
     }
-    
-    // Spawn item slightly offset to scatter drops
-    const scatterX = x + (Math.random() * 16 - 8);
-    const scatterY = y + (Math.random() * 16 - 8);
-    
+
+    const scatterX = x + (Math.random() * 20 - 10);
+    const scatterY = y + (Math.random() * 20 - 10);
     groundLoot.push(new GroundLoot(scatterX, scatterY, lootKey));
   }
 }
@@ -2534,42 +2879,74 @@ function awardXp(amount) {
   if (player.xp >= player.maxXp) {
     player.level++;
     player.xp -= player.maxXp;
-    player.maxXp = Math.floor(player.maxXp * 1.65);
+    player.maxXp = Math.floor(26 * Math.pow(1.26, player.level - 1));
     triggerLevelUp();
   }
+}
+
+const UPGRADE_POOL = [
+  { type: "damage", title: "BRUTALITY GEM", desc: "+22% weapon & spell damage", icon: "⚔️", standard: "+22% DMG", exalted: "+44% DMG" },
+  { type: "firerate", title: "FASTER ATTACKS", desc: "-12% attack/cast cooldown", icon: "⚡", standard: "-12% CD", exalted: "-24% CD" },
+  { type: "speed", title: "FLEETFOOT HASTE", desc: "+10% speed & -15% dodge CD", icon: "🏃", standard: "+10% SPD", exalted: "+20% SPD" },
+  { type: "maxhp", title: "VITALITY & LIFE", desc: "+25 Max HP & full heal", icon: "❤️", standard: "+25 HP", exalted: "+50 HP" },
+  { type: "es", title: "DISCIPLINE AURA", desc: "+30 Max Energy Shield", icon: "🛡️", standard: "+30 ES", exalted: "+60 ES" },
+  { type: "crit", title: "DEADLY CRITICALS", desc: "+8% Crit Chance & +35% Mult", icon: "💥", standard: "+8% CRIT", exalted: "+16% CRIT" },
+  { type: "proj", title: "GREATER MULTIPROJ", desc: "+1 Projectile on attacks", icon: "🏹", standard: "+1 PROJ", exalted: "+2 PROJ" },
+  { type: "pierce", title: "PIERCING SHOTS", desc: "+1 Pierce & +1 Chain", icon: "🎯", standard: "+1 PIERCE", exalted: "+2 PIERCE" },
+  { type: "magnet", title: "ITEM RARITY & MAGNET", desc: "+45 Pickup Range & +18% IIR", icon: "🧲", standard: "+18% IIR", exalted: "+36% IIR" },
+  { type: "leech", title: "VAMPIRIC LEECH", desc: "Heal HP on every kill", icon: "🩸", standard: "+2 HP/KILL", exalted: "+4 HP/KILL" },
+  { type: "bladeVortex", title: "BLADE VORTEX", desc: "Orbiting spectral daggers", icon: "🌀", standard: "RANK +1", exalted: "RANK +2" },
+  { type: "lightningConduit", title: "LIGHTNING CONDUIT", desc: "Periodic chain lightning", icon: "🌩️", standard: "RANK +1", exalted: "RANK +2" },
+  { type: "frostNova", title: "FROST NOVA PULSE", desc: "Chilling shockwave ring", icon: "❄️", standard: "RANK +1", exalted: "RANK +2" },
+  { type: "trapChain", title: "GAS & FIRE TRAPS", desc: "Auto-lay combo traps", icon: "💣", standard: "RANK +1", exalted: "RANK +2" },
+  { type: "heraldOfPlague", title: "HERALD OF PLAGUE", desc: "Kills erupt in toxic AoE", icon: "☣️", standard: "RANK +1", exalted: "RANK +2" },
+  { type: "shadowMastery", title: "DARKNESS MASTERY", desc: "+10 Max Darkness & +1 Shade", icon: "🌑", standard: "+1 SHADE", exalted: "+2 SHADES", onlyClass: "Shadow" }
+];
+
+const ASCENDANCY_CARDS = {
+  Shadow: [
+    { type: "asc_assassin", title: "ASCEND: ASSASSIN", desc: "+18% Crit, +50% Mult, Lethal Poison", icon: "🗡️", standard: "ASCEND NOW", exalted: "CORRUPT +15% DMG" },
+    { type: "asc_infiltrator", title: "ASCEND: INFILTRATOR", desc: "+1 Shade, +2 Traps/Shroud, +35% Trap AoE", icon: "🕸️", standard: "ASCEND NOW", exalted: "CORRUPT +2 TRAPS" }
+  ],
+  Ranger: [
+    { type: "asc_deadeye", title: "ASCEND: DEADEYE", desc: "+2 Projectiles, +2 Pierce, +12% Speed", icon: "🏹", standard: "ASCEND NOW", exalted: "CORRUPT +15% SPD" },
+    { type: "asc_pathfinder", title: "ASCEND: PATHFINDER", desc: "Poison Arrows + 2x HP Regen", icon: "🧪", standard: "ASCEND NOW", exalted: "CORRUPT +30 HP" }
+  ],
+  Witch: [
+    { type: "asc_infernalist", title: "ASCEND: INFERNALIST", desc: "Sparks ignite & +30% Spell Damage", icon: "🔥", standard: "ASCEND NOW", exalted: "CORRUPT +20% DMG" },
+    { type: "asc_bloodmage", title: "ASCEND: BLOOD MAGE", desc: "+50 Max HP & Crits leach HP", icon: "🩸", standard: "ASCEND NOW", exalted: "CORRUPT +40 HP" }
+  ]
+};
+
+function rollLevelUpCards() {
+  if (player.level === 5 && !player.ascendancy) {
+    levelUpChoices = [...(ASCENDANCY_CARDS[player.class] || ASCENDANCY_CARDS.Ranger)];
+    return;
+  }
+  const eligible = UPGRADE_POOL.filter(c => !c.onlyClass || c.onlyClass === player.class);
+  const shuffled = [...eligible].sort(() => 0.5 - Math.random());
+  levelUpChoices = shuffled.slice(0, 3);
 }
 
 function triggerLevelUp() {
   currentGameState = GameState.LEVEL_UP;
   const hud = document.querySelector(".game-ui-overlay");
   if (hud) hud.classList.add("hidden");
-  
+
   if (!gameMuted) {
-    try {
-      playLevelUpChime();
-    } catch (e) {
-      playDivineAudioFallback();
-    }
+    try { playLevelUpChime(); } catch (e) { playDivineAudioFallback(); }
   }
-  
+
   particleEffects.push({
     x: player.x,
     y: player.y - 15,
-    text: `LEVEL UP! LEVEL ${player.level}!`,
+    text: player.level === 5 && !player.ascendancy ? "👑 ASCENDANCY TRIAL UNLOCKED!" : `LEVEL UP! LEVEL ${player.level}!`,
     color: "#10b981",
     age: 0,
     maxAge: 70
   });
 
-  const allChoices = [
-    { type: "damage", title: "ATTACK DAMAGE", desc: "+2 base damage", icon: "⚔️", standard: "+2 DMG", exalted: "+4 DMG" },
-    { type: "firerate", title: "ATTACK SPEED", desc: "-10% shot cooldown", icon: "⚡", standard: "-10% CD", exalted: "-20% CD" },
-    { type: "speed", title: "MOVE SPEED", desc: "+15% movement velocity", icon: "🏃", standard: "+0.45 Speed", exalted: "+0.90 Speed" },
-    { type: "maxhp", title: "MAX HEALTH", desc: "+20 Max HP & Heal", icon: "❤️", standard: "+20 HP", exalted: "+40 HP" }
-  ];
-  
-  const shuffled = allChoices.sort(() => 0.5 - Math.random());
-  levelUpChoices = shuffled.slice(0, 3);
+  rollLevelUpCards();
 }
 
 function playLevelUpChime() {
@@ -2601,31 +2978,48 @@ function playLevelUpChime() {
 function handleLevelUpClick(clickX, clickY) {
   const cardW = 240;
   const cardH = 340;
-  const y = 280;
+  const y = 260;
   const spacing = 50;
-  const startX = (1600 - (3 * cardW + 2 * spacing)) / 2;
-  
-  for (let i = 0; i < levelUpChoices.length; i++) {
+  const count = levelUpChoices.length;
+  const startX = (1600 - (count * cardW + (count - 1) * spacing)) / 2;
+
+  // Chaos Reroll button at bottom center (only for standard cards)
+  if (!(player.level === 5 && !player.ascendancy)) {
+    const rerollX = 680;
+    const rerollY = 635;
+    const rerollW = 240;
+    const rerollH = 44;
+    if (playerStash.chaos >= 1 && clickX >= rerollX && clickX <= rerollX + rerollW && clickY >= rerollY && clickY <= rerollY + rerollH) {
+      playerStash.chaos -= 1;
+      updateStashTabUI();
+      rollLevelUpCards();
+      if (!gameMuted) playChaosAudioFallback();
+      return;
+    }
+  }
+
+  for (let i = 0; i < count; i++) {
     const choice = levelUpChoices[i];
     const x = startX + i * (cardW + spacing);
-    
+
     const btnStdX = x + 20;
     const btnStdY = y + 190;
     const btnStdW = cardW - 40;
     const btnStdH = 45;
-    
+
     if (clickX >= btnStdX && clickX <= btnStdX + btnStdW && clickY >= btnStdY && clickY <= btnStdY + btnStdH) {
       applyUpgrade(choice.type, false);
       return;
     }
-    
+
     const btnExX = x + 20;
     const btnExY = y + 255;
     const btnExW = cardW - 40;
     const btnExH = 50;
-    
+
     if (playerStash.exalted >= 10 && clickX >= btnExX && clickX <= btnExX + btnExW && clickY >= btnExY && clickY <= btnExY + btnExH) {
       playerStash.exalted -= 10;
+      updateStashTabUI();
       applyUpgrade(choice.type, true);
       return;
     }
@@ -2633,67 +3027,118 @@ function handleLevelUpClick(clickX, clickY) {
 }
 
 function applyUpgrade(type, isExalted) {
-  const multiplier = isExalted ? 2 : 1;
-  
+  const m = isExalted ? 2 : 1;
+  let popup = "UPGRADED!";
+  let color = "#fbbf24";
+
   if (type === "damage") {
-    const dmgGain = isExalted ? 4 : 2;
-    player.damage += dmgGain;
-    particleEffects.push({
-      x: player.x,
-      y: player.y - 25,
-      text: `+${dmgGain} ATTACK DMG!`,
-      color: "#ef4444",
-      age: 0,
-      maxAge: 60
-    });
-  } 
-  else if (type === "firerate") {
-    const cooldownMultiplier = isExalted ? 0.80 : 0.90;
-    player.shotCooldown = Math.max(100, player.shotCooldown * cooldownMultiplier);
-    particleEffects.push({
-      x: player.x,
-      y: player.y - 25,
-      text: `${isExalted ? "-20%" : "-10%"} SHOT COOLDOWN!`,
-      color: "#3b82f6",
-      age: 0,
-      maxAge: 60
-    });
-  } 
-  else if (type === "speed") {
-    player.speed += 0.15 * multiplier;
-    particleEffects.push({
-      x: player.x,
-      y: player.y - 25,
-      text: `+${(isExalted ? 30 : 15)}% MOVE SPEED!`,
-      color: "#fbbf24",
-      age: 0,
-      maxAge: 60
-    });
-  } 
-  else if (type === "maxhp") {
-    player.maxHp += 20 * multiplier;
-    player.hp = Math.min(player.maxHp, player.hp + 20 * multiplier);
-    particleEffects.push({
-      x: player.x,
-      y: player.y - 25,
-      text: `+${20 * multiplier} MAX HEALTH!`,
-      color: "#10b981",
-      age: 0,
-      maxAge: 60
-    });
+    player.damage = Math.round(player.damage * (1 + 0.22 * m) * 10) / 10;
+    popup = `+${22 * m}% DAMAGE!`; color = "#ef4444";
+  } else if (type === "firerate") {
+    player.shotCooldown = Math.max(95, Math.round(player.shotCooldown * (isExalted ? 0.76 : 0.88)));
+    popup = `${isExalted ? "-24%" : "-12%"} COOLDOWN!`; color = "#3b82f6";
+  } else if (type === "speed") {
+    player.speed = Math.round(player.speed * (1 + 0.10 * m) * 100) / 100;
+    player.rollCooldown = Math.max(450, Math.round(player.rollCooldown * (isExalted ? 0.72 : 0.85)));
+    popup = `+${10 * m}% SPEED!`; color = "#fbbf24";
+  } else if (type === "maxhp") {
+    player.maxHp += 25 * m;
+    popup = `+${25 * m} MAX HP!`; color = "#10b981";
+  } else if (type === "es") {
+    player.maxEs += 30 * m;
+    player.es = player.maxEs;
+    popup = `+${30 * m} ENERGY SHIELD!`; color = "#38bdf8";
+  } else if (type === "crit") {
+    player.critChance = Math.min(0.85, player.critChance + 0.08 * m);
+    player.critMult += 0.35 * m;
+    popup = `+${8 * m}% CRIT!`; color = "#f472b6";
+  } else if (type === "proj") {
+    player.extraProjectiles += 1 * m;
+    popup = `+${m} PROJECTILE!`; color = "#38bdf8";
+  } else if (type === "pierce") {
+    player.extraPierce += 1 * m;
+    player.extraChain += 1 * m;
+    popup = `+${m} PIERCE & CHAIN!`; color = "#22d3ee";
+  } else if (type === "magnet") {
+    player.pickupRadius += 45 * m;
+    player.rarityBonus += 18 * m;
+    popup = `+${18 * m}% RARITY & MAGNET!`; color = "#fde047";
+  } else if (type === "leech") {
+    player.skills.vampiricLeech += m;
+    popup = `VAMPIRIC LEECH RK ${player.skills.vampiricLeech}!`; color = "#f87171";
+  } else if (type === "bladeVortex") {
+    player.skills.bladeVortex += m;
+    popup = `BLADE VORTEX RK ${player.skills.bladeVortex}!`; color = "#c084fc";
+  } else if (type === "lightningConduit") {
+    player.skills.lightningConduit += m;
+    popup = `CONDUIT RK ${player.skills.lightningConduit}!`; color = "#38bdf8";
+  } else if (type === "frostNova") {
+    player.skills.frostNova += m;
+    popup = `FROST NOVA RK ${player.skills.frostNova}!`; color = "#67e8f9";
+  } else if (type === "trapChain") {
+    player.skills.trapChain += m;
+    popup = `AUTO-TRAPS RK ${player.skills.trapChain}!`; color = "#4ade80";
+  } else if (type === "heraldOfPlague") {
+    player.skills.heraldOfPlague += m;
+    popup = `PLAGUE HERALD RK ${player.skills.heraldOfPlague}!`; color = "#84cc16";
+  } else if (type === "shadowMastery") {
+    player.maxDarkness += 10 * m;
+    player.maxShades += 1 * m;
+    popup = `+${m} SHADE & DARKNESS!`; color = "#e879f9";
+  } else if (type === "asc_assassin") {
+    player.ascendancy = "Assassin";
+    runStats.ascendancy = "Assassin";
+    player.critChance = Math.min(0.85, player.critChance + 0.18);
+    player.critMult += 0.5;
+    player.poisonBonusPct += 45;
+    if (isExalted) player.damage = Math.round(player.damage * 1.15 * 10) / 10;
+    popup = "👑 ASCENDED: ASSASSIN!"; color = "#e879f9";
+  } else if (type === "asc_infiltrator") {
+    player.ascendancy = "Infiltrator";
+    runStats.ascendancy = "Infiltrator";
+    player.maxShades += 1;
+    player.extraTraps += isExalted ? 4 : 2;
+    player.aoeScale += 0.35;
+    popup = "👑 ASCENDED: INFILTRATOR!"; color = "#34d399";
+  } else if (type === "asc_deadeye") {
+    player.ascendancy = "Deadeye";
+    runStats.ascendancy = "Deadeye";
+    player.extraProjectiles += 2;
+    player.extraPierce += 2;
+    player.speed = Math.round(player.speed * (isExalted ? 1.25 : 1.12) * 100) / 100;
+    popup = "👑 ASCENDED: DEADEYE!"; color = "#38bdf8";
+  } else if (type === "asc_pathfinder") {
+    player.ascendancy = "Pathfinder";
+    runStats.ascendancy = "Pathfinder";
+    player.poisonBonusPct += 60;
+    player.skills.heraldOfPlague = Math.max(1, player.skills.heraldOfPlague + 1);
+    if (isExalted) player.maxHp += 30;
+    popup = "👑 ASCENDED: PATHFINDER!"; color = "#84cc16";
+  } else if (type === "asc_infernalist") {
+    player.ascendancy = "Infernalist";
+    runStats.ascendancy = "Infernalist";
+    player.damage = Math.round(player.damage * (isExalted ? 1.5 : 1.3) * 10) / 10;
+    player.skills.heraldOfPlague = Math.max(1, player.skills.heraldOfPlague + 1);
+    popup = "👑 ASCENDED: INFERNALIST!"; color = "#fb923c";
+  } else if (type === "asc_bloodmage") {
+    player.ascendancy = "Blood Mage";
+    runStats.ascendancy = "Blood Mage";
+    player.maxHp += isExalted ? 90 : 50;
+    player.skills.vampiricLeech += 2;
+    popup = "👑 ASCENDED: BLOOD MAGE!"; color = "#ef4444";
   }
-  
+
+  particleEffects.push({ x: player.x, y: player.y - 25, text: popup, color, age: 0, maxAge: 65 });
   player.hp = player.maxHp;
-  
+  player.es = player.maxEs;
+
   if (!gameMuted) {
     try {
       playLootClickAudio();
-      setTimeout(() => {
-        playDivineAudioFallback();
-      }, 100);
+      setTimeout(() => playDivineAudioFallback(), 100);
     } catch (e) {}
   }
-  
+
   currentGameState = GameState.PLAY;
   const hud = document.querySelector(".game-ui-overlay");
   if (hud) hud.classList.remove("hidden");
@@ -2872,7 +3317,25 @@ function playSynthSlamSound() {
   });
 }
 
-// High-pitch chime sound for E key Spreadshot
+// High-pitch laser chime for Ghost cold beam
+function playSynthLaserSound() {
+  initGameAudio();
+  if (!gameAudioCtx || gameMuted) return;
+  const now = gameAudioCtx.currentTime;
+  const osc = gameAudioCtx.createOscillator();
+  const gain = gameAudioCtx.createGain();
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(1100, now);
+  osc.frequency.exponentialRampToValueAtTime(320, now + 0.14);
+  gain.gain.setValueAtTime(0.14, now);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
+  osc.connect(gain);
+  gain.connect(gameAudioCtx.destination);
+  osc.start(now);
+  osc.stop(now + 0.16);
+}
+
+// High-pitch chime sound for E key Special Skill
 function playSynthSpreadshotSound() {
   initGameAudio();
   if (!gameAudioCtx || gameMuted) return;
@@ -2895,21 +3358,19 @@ function playSynthSpreadshotSound() {
 
 // Synchronize and crossfade background, boss, banker, and lobby soundtracks (CORS-safe dynamic volume blending)
 function syncGameMusic() {
-  // Determine which game soundtrack SHOULD play right now
   let activeMusicTrack = "none";
   
   if (!gameMuted && !musicMuted && !gamePaused) {
     if (currentGameState === GameState.PLAY || currentGameState === GameState.LEVEL_UP) {
       const hasBanker = enemies && enemies.some(e => e.type === "banker");
       if (hasBanker) {
-        activeMusicTrack = "banker";
+        activeMusicTrack = bankerMusicMissing ? "boss" : "banker";
       } else if (activeApeBoss && activeApeBoss.hp > 0 && !activeApeBoss.isDead) {
         activeMusicTrack = "boss";
       } else {
         activeMusicTrack = "bg";
       }
     } else {
-      // Lobby / Gameover screens play the Tavern Theme!
       activeMusicTrack = "tavern";
     }
   }
@@ -2993,26 +3454,18 @@ function updateStashTabUI() {
     stashLabelText = `LIFETIME LOOTING: ${totalNetWorth.toFixed(1)}c`;
   } 
   else {
-    // Guild Vault - derived from globalOverallGuildChaos
-    const c = globalOverallGuildChaos;
-    activeCounts = {
-      mirror: Math.floor(c / 40000),
-      divine: Math.floor(c / 150),
-      exalted: Math.floor(c / 15),
-      annulment: Math.floor(c / 5),
-      vaal: Math.floor(c / 2),
-      chaos: Math.floor(c / 1),
-      regal: Math.floor(c / 0.8),
-      alchemy: Math.floor(c / 0.5),
-      transmute: Math.floor(c / 0.2),
-      augmentation: Math.floor(c / 0.15),
-      scroll: Math.floor(c / 0.1)
-    };
-    
-    currencyKeys.forEach(key => {
-      totalNetWorth += activeCounts[key] * CURRENCY_CONFIG[key].worth;
+    // Guild Vault - greedy decomposition of globalOverallGuildChaos (fixes 10x double-counting!)
+    let rem = Math.max(0, globalOverallGuildChaos);
+    const orderedKeys = ["mirror", "divine", "exalted", "annulment", "vaal", "chaos", "regal", "alchemy", "transmute", "augmentation", "scroll"];
+    activeCounts = {};
+    orderedKeys.forEach(k => {
+      const w = CURRENCY_CONFIG[k].worth;
+      const qty = Math.floor(rem / w);
+      activeCounts[k] = qty;
+      rem -= qty * w;
     });
-    stashLabelText = `GUILD VAULT: ${totalNetWorth.toFixed(0)}c`;
+    totalNetWorth = globalOverallGuildChaos;
+    stashLabelText = `GUILD VAULT: ${totalNetWorth.toFixed(1)}c`;
   }
   
   document.getElementById("stashNetWorth").textContent = stashLabelText;
@@ -3058,7 +3511,10 @@ function updateStashTabUI() {
     if (img && img.complete && img.naturalWidth > 0) {
       iconImg.src = img.src;
     } else {
-      iconImg.src = `assets/images/currency/item_${keyForThisSlot}.png`;
+      let fallbackFile = `item_${keyForThisSlot}.png`;
+      if (keyForThisSlot === "alchemy") fallbackFile = "orb_alchemy.png";
+      else if (keyForThisSlot === "transmute") fallbackFile = "item_transmutation.png";
+      iconImg.src = `assets/images/currency/${fallbackFile}`;
     }
     iconImg.alt = conf.name;
 
@@ -3128,8 +3584,9 @@ function calculateNetWorthScore() {
 // 8. SERVERLESS LEADERBOARD MODULE (dreamlo integration)
 // ==========================================================================
 
-let currentLeaderboardTab = "topRuns"; // "topRuns" or "totalGrind"
+let currentLeaderboardTab = "topRuns"; // "topRuns", "totalGrind", "shadowRuns", "guildHonors"
 let leaderboardEntriesRaw = [];       // Cache raw records to prevent repeat API calls
+let cachedProfilesMap = {};
 let guildBankerUnlocked = false;       // Set globally base on collective tax reserves
 let globalGuildTaxChaos = 0;
 
@@ -3181,13 +3638,22 @@ async function loadDreamloLeaderboard() {
     tbody.innerHTML = "";
     
     if (rows && Array.isArray(rows)) {
-      // Map Supabase rows to Dreamlo schema format: { name, score, seconds }
+      if (window.GuildCore && GuildCore.profiles) {
+        cachedProfilesMap = await GuildCore.profiles.loadAllProfiles(rows).catch(() => ({}));
+      }
+
+      // Filter strictly to leaderboard run & CREG_DEDUCTION rows (exclude __*__, ITEM_*, PROFILE_*)
       const entries = rows
-        .filter(r => !r.name.startsWith("ITEM_") && r.name !== "__GUILD_VAULT__")
+        .filter(r => r && r.name && !r.name.startsWith("ITEM_") && !r.name.startsWith("__") && !r.name.startsWith("PROFILE_") && r.data)
         .map(r => ({
           name: r.data.name || r.name,
           score: (r.data.score !== undefined ? r.data.score : 0).toString(),
-          seconds: r.data.seconds || "Witch"
+          seconds: r.data.seconds || "Witch",
+          ascendancy: r.data.ascendancy || "",
+          wave: r.data.wave || 1,
+          weaponName: r.data.weaponName || "",
+          waystoneTier: r.data.waystoneTier || 1,
+          bossesSlain: r.data.bossesSlain || 0
         }));
       
       leaderboardEntriesRaw = entries;
@@ -3237,8 +3703,8 @@ function calculateCollectiveGuildTax() {
     const rawName = entry.name;
     const name = rawName.includes("-") ? rawName.split("-")[0] : rawName;
     
-    // Separate valid player runs from CREG deduction entries
-    if (name.toUpperCase().startsWith("CREG") || score < 0) {
+    // Separate valid player runs from CREG_DEDUCTION entries (so guildmate "Creg" is NEVER banned!)
+    if (name.toUpperCase().startsWith("CREG_DEDUCTION") || score < 0) {
       totalDeductionsScore += Math.abs(score);
     } else {
       overallGuildScore += score;
@@ -3419,73 +3885,128 @@ function triggerBankerEscape(x, y) {
 
 function renderActiveLeaderboard() {
   const tbody = document.getElementById("leaderboardBody");
-  if (!tbody || leaderboardEntriesRaw.length === 0) return;
-  
+  const thead = document.getElementById("leaderboardHead");
+  const tableWrap = document.getElementById("leaderboardTableWrap");
+  const honorsGrid = document.getElementById("guildHonorsGrid");
+  if (!tbody) return;
+
+  if (currentLeaderboardTab === "guildHonors") {
+    if (tableWrap) tableWrap.classList.add("hidden");
+    if (honorsGrid) {
+      honorsGrid.classList.remove("hidden");
+      const exiles = window.GuildCore ? GuildCore.auth.getExilesList() : [];
+      honorsGrid.innerHTML = exiles.map(exileName => {
+        const h = exileName.toLowerCase();
+        const prof = cachedProfilesMap[h] || (window.GuildCore ? GuildCore.profiles.getCachedProfile(h) : null);
+        const eqWpn = (prof && window.GuildCore) ? GuildCore.armory.getEquippedWeapon(prof) : null;
+        const faction = (prof && window.GuildCore && GuildCore.FACTIONS[prof.faction]) ? GuildCore.FACTIONS[prof.faction] : { badge: "🛡️ EZOMYTE", color: "#fbbf24" };
+        const stats = prof?.arcadeStats || {};
+        const achCount = Array.isArray(prof?.achievements) ? prof.achievements.length : 0;
+        return `
+          <div class="honor-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <a href="room.html?user=${encodeURIComponent(h)}">👑 ${escapeHtml(exileName)}</a>
+              <span style="font-size:0.65rem;color:${faction.color};font-weight:bold;">${faction.badge}</span>
+            </div>
+            <div style="font-size:0.72rem;color:#cbd5e1;">Total Grind: <strong class="text-gold">${Number(stats.totalGrindChaos || 0).toFixed(1)}c</strong> • Best Wave: <strong>${stats.highestWave || 1}</strong></div>
+            <div style="font-size:0.7rem;color:#e9d5ff;">⚔️ ${escapeHtml(eqWpn ? eqWpn.name : "Starter Gear")}</div>
+            <div style="font-size:0.68rem;color:#94a3b8;">Bosses: ${stats.bossesSlain || 0} • Honors: ${achCount}/8</div>
+          </div>
+        `;
+      }).join("");
+    }
+    return;
+  }
+
+  if (tableWrap) tableWrap.classList.remove("hidden");
+  if (honorsGrid) honorsGrid.classList.add("hidden");
   tbody.innerHTML = "";
-  
-  // Filter out any entries related to Creg deductions or negative values to isolate player runs
+
+  if (leaderboardEntriesRaw.length === 0) {
+    tbody.innerHTML = "<tr><td colspan='6' class='center-text text-gold-faded'>NO SCORES RECORDED YET. BE THE FIRST EXILE!</td></tr>";
+    return;
+  }
+
   const filteredEntries = leaderboardEntriesRaw.filter(entry => {
-    const rawName = entry.name;
+    const rawName = entry.name || "";
     const name = rawName.includes("-") ? rawName.split("-")[0] : rawName;
     const score = parseInt(entry.score, 10);
-    return !name.toUpperCase().startsWith("CREG") && score > 0;
+    return !name.toUpperCase().startsWith("CREG_DEDUCTION") && score > 0;
   });
-  
-  if (currentLeaderboardTab === "topRuns") {
-    // 1. TOP RUNS MODE: Show top individual runs
-    const parsedRuns = filteredEntries.map(entry => {
-      const rawName = entry.name;
-      // Split out name from timestamp
+
+  if (currentLeaderboardTab === "topRuns" || currentLeaderboardTab === "shadowRuns") {
+    if (thead) {
+      thead.innerHTML = `<tr><th>RANK</th><th>EXILE</th><th>CLASS</th><th>WEAPON / TIER</th><th>WAVE</th><th>NET WORTH</th></tr>`;
+    }
+    let parsedRuns = filteredEntries.map(entry => {
+      const rawName = entry.name || "Exile";
       const name = rawName.includes("-") ? rawName.split("-")[0] : rawName;
       const score = parseInt(entry.score, 10);
-      const classType = entry.seconds ? entry.seconds : "Witch";
-      return { name, class: classType, score };
+      const classType = entry.seconds || "Witch";
+      const asc = entry.ascendancy ? ` (${entry.ascendancy})` : "";
+      return {
+        name,
+        classLabel: `${classType}${asc}`,
+        baseClass: classType,
+        weapon: entry.weaponName || "Standard",
+        tier: entry.waystoneTier || 1,
+        wave: entry.wave || 1,
+        score
+      };
     });
-    
-    // Sort descending by score
+
+    if (currentLeaderboardTab === "shadowRuns") {
+      parsedRuns = parsedRuns.filter(r => r.baseClass.toLowerCase().includes("shadow"));
+    }
+
     parsedRuns.sort((a, b) => b.score - a.score);
-    
-    parsedRuns.slice(0, 10).forEach((run, idx) => {
+    if (parsedRuns.length === 0) {
+      tbody.innerHTML = "<tr><td colspan='6' class='center-text text-gold-faded'>NO RUNS IN THIS CATEGORY YET!</td></tr>";
+      return;
+    }
+
+    parsedRuns.slice(0, 12).forEach((run, idx) => {
       const tr = document.createElement("tr");
       const worthInChaos = (run.score / 10).toFixed(1);
-      
       tr.innerHTML = `
         <td>#${idx + 1}</td>
-        <td>${escapeHtml(run.name)}</td>
-        <td>${escapeHtml(run.class)}</td>
+        <td><a href="room.html?user=${encodeURIComponent(run.name.toLowerCase())}" style="color:#fde68a;text-decoration:none;font-weight:bold;">${escapeHtml(run.name)}</a></td>
+        <td>${escapeHtml(run.classLabel)}</td>
+        <td style="font-size:0.75rem;color:#cbd5e1;">${escapeHtml(run.weapon)} • T${run.tier}</td>
+        <td>W${run.wave}</td>
         <td class="text-gold">${worthInChaos}c</td>
       `;
       tbody.appendChild(tr);
     });
-  } 
-  else {
-    // 2. TOTAL GRIND MODE: Sum all scores per unique handle
+  } else {
+    if (thead) {
+      thead.innerHTML = `<tr><th>RANK</th><th>EXILE</th><th>MAIN CLASS</th><th>RUNS</th><th>BEST WAVE</th><th>TOTAL GRIND</th></tr>`;
+    }
     const cumulativeMap = {};
-    
     filteredEntries.forEach(entry => {
-      const rawName = entry.name;
+      const rawName = entry.name || "Exile";
       const name = rawName.includes("-") ? rawName.split("-")[0] : rawName;
       const score = parseInt(entry.score, 10);
-      const classType = entry.seconds ? entry.seconds : "Witch";
-      
+      const classType = entry.seconds || "Witch";
       if (!cumulativeMap[name]) {
-        cumulativeMap[name] = { name: name, class: classType, score: 0 };
+        cumulativeMap[name] = { name, class: classType, score: 0, runs: 0, bestWave: 1 };
       }
       cumulativeMap[name].score += score;
+      cumulativeMap[name].runs += 1;
+      cumulativeMap[name].bestWave = Math.max(cumulativeMap[name].bestWave, entry.wave || 1);
     });
-    
-    // Convert map to array and sort descending
+
     const parsedGrinds = Object.values(cumulativeMap);
     parsedGrinds.sort((a, b) => b.score - a.score);
-    
-    parsedGrinds.slice(0, 10).forEach((grind, idx) => {
+    parsedGrinds.slice(0, 12).forEach((grind, idx) => {
       const tr = document.createElement("tr");
       const worthInChaos = (grind.score / 10).toFixed(1);
-      
       tr.innerHTML = `
         <td>#${idx + 1}</td>
-        <td>${escapeHtml(grind.name)}</td>
+        <td><a href="room.html?user=${encodeURIComponent(grind.name.toLowerCase())}" style="color:#fde68a;text-decoration:none;font-weight:bold;">${escapeHtml(grind.name)}</a></td>
         <td>${escapeHtml(grind.class)}</td>
+        <td>${grind.runs}</td>
+        <td>W${grind.bestWave}</td>
         <td class="text-gold">${worthInChaos}c</td>
       `;
       tbody.appendChild(tr);
@@ -3503,8 +4024,6 @@ async function submitScoreToLeaderboard() {
   if (!nameInput || !submitBtn || !statusMsg) return;
   
   const rawName = nameInput.value.trim();
-  
-  // Clean alphanumeric name
   const cleanName = rawName.replace(/[^a-zA-Z0-9]/g, "");
   
   if (!cleanName || cleanName.length < 2) {
@@ -3513,34 +4032,40 @@ async function submitScoreToLeaderboard() {
     return;
   }
   
-  // Lock inputs
   submitBtn.disabled = true;
   nameInput.disabled = true;
   gameScoreSubmitted = true;
   
   const score = calculateNetWorthScore();
   const playerClass = player.class;
+  const eqWeapon = window.GLG_ARMORY_BRIDGE ? window.GLG_ARMORY_BRIDGE.getEquippedWeapon() : null;
+  const weaponName = eqWeapon ? eqWeapon.name : "Starter";
+  const dbName = `${cleanName}-${Date.now()}`;
+  const runData = {
+    name: dbName,
+    score: score,
+    seconds: playerClass,
+    ascendancy: player.ascendancy || "",
+    wave: Math.max(1, wave - 1),
+    weaponName,
+    waystoneTier: selectedWaystoneTier,
+    bossesSlain: runStats.bossesSlain || 0,
+    kills: runStats.kills || 0
+  };
   
   statusMsg.textContent = "🛡️ RECORDING YOUR LOOT TO GUILD HALL...";
   statusMsg.className = "status-msg success-text";
   
+  let timeoutId = null;
   try {
-    // Append timestamp to name to treat every run as a separate unique record
-    const dbName = `${cleanName}-${Date.now()}`;
-    
     const payload = {
       p_name: dbName,
-      p_data: {
-        name: dbName,
-        score: score,
-        seconds: playerClass
-      },
+      p_data: runData,
       p_write_key: GUILD_WRITE_KEY
     };
     
-    // API request with timeout
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 3000); // 3 seconds timeout
+    timeoutId = setTimeout(() => controller.abort(), 3500);
     
     const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/sync_vault_item`, {
       method: "POST",
@@ -3552,61 +4077,55 @@ async function submitScoreToLeaderboard() {
       body: JSON.stringify(payload),
       signal: controller.signal
     });
-    clearTimeout(timeoutId);
+    if (timeoutId) clearTimeout(timeoutId);
     
     if (!response.ok) throw new Error("Submitting score returned status: " + response.status);
     
-    statusMsg.textContent = "🏆 SCORES UPLOADED SUCCESSFULLY!";
+    statusMsg.textContent = "🏆 SCORES & PROFILE HONORS UPLOADED!";
     statusMsg.className = "status-msg success-text";
     
-    // Add locally to raw entries immediately
-    const newEntry = { name: dbName, score: score.toString(), seconds: playerClass };
+    const newEntry = { ...runData, score: score.toString() };
     leaderboardEntriesRaw.push(newEntry);
     try {
       localStorage.setItem("poe_guild_leaderboard_cache", JSON.stringify(leaderboardEntriesRaw));
-    } catch (e) {
-      console.error(e);
+    } catch (e) {}
+
+    if (window.GLG_ARMORY_BRIDGE) {
+      await window.GLG_ARMORY_BRIDGE.recordCompletedRun({
+        chaosWorth: score / 10,
+        baseClass: playerClass,
+        classLabel: player.ascendancy ? `${playerClass} (${player.ascendancy})` : playerClass,
+        weaponName,
+        waystoneTier: selectedWaystoneTier,
+        wave: Math.max(1, wave - 1),
+        bossesSlain: runStats.bossesSlain,
+        cregsRobbed: runStats.cregsRobbed,
+        kills: runStats.kills,
+        maxAleStacks: runStats.maxAleStacks,
+        lifetimeStash: { ...lifetimeStash }
+      });
     }
     
-    // Reload leaderboard board
     loadDreamloLeaderboard();
-    
-    // Trigger fun currency rain on header title for visual feedback
-    if (typeof window.triggerClickExplosion === "function") {
-      window.triggerClickExplosion();
-    }
+    if (typeof window.triggerClickExplosion === "function") window.triggerClickExplosion();
     
   } catch (err) {
-    clearTimeout(timeoutId);
+    if (timeoutId) clearTimeout(timeoutId);
     console.warn("Online score submission failed/timed out. Saving to local cache.", err);
     
-    // Offline / Blocked fallback logic!
-    const dbName = `${cleanName}-${Date.now()}`;
-    const newEntry = { name: dbName, score: score.toString(), seconds: playerClass };
-    
-    // Load current cache and push the new entry
+    const newEntry = { ...runData, score: score.toString() };
     const cachedEntries = getLeaderboardCache();
     cachedEntries.push(newEntry);
-    
     try {
       localStorage.setItem("poe_guild_leaderboard_cache", JSON.stringify(cachedEntries));
-    } catch (e) {
-      console.error("Failed to write to local storage leaderboard:", e);
-    }
+    } catch (e) {}
     
     leaderboardEntriesRaw = cachedEntries;
-    
     statusMsg.textContent = "🏆 OFFLINE HYPE: LOOT RECORDED LOCALLY!";
     statusMsg.className = "status-msg success-text";
-    
-    // Re-render and calculate based on new entries
     renderActiveLeaderboard();
     calculateCollectiveGuildTax();
-    
-    // Trigger click explosion
-    if (typeof window.triggerClickExplosion === "function") {
-      window.triggerClickExplosion();
-    }
+    if (typeof window.triggerClickExplosion === "function") window.triggerClickExplosion();
   }
 }
 
@@ -3745,207 +4264,265 @@ function handleInput() {
   }
 }
 
-// Witch seeks closest, Ranger shoots in move/aim direction
+function findNearestAliveEnemy(fromX = player.x, fromY = player.y) {
+  let closestEnemy = null;
+  let closestDist = Infinity;
+  for (let i = 0; i < enemies.length; i++) {
+    const e = enemies[i];
+    if (e.isDead || !e.active) continue;
+    const dist = Math.hypot(e.x - fromX, e.y - fromY);
+    if (dist < closestDist) {
+      closestDist = dist;
+      closestEnemy = e;
+    }
+  }
+  return { enemy: closestEnemy, dist: closestDist };
+}
+
+function getAimAngle(fromX = player.x, fromY = player.y) {
+  if (aimMode === "cursor") {
+    return { angle: Math.atan2(mousePos.y - fromY, mousePos.x - fromX), hasTarget: true };
+  }
+  const { enemy } = findNearestAliveEnemy(fromX, fromY);
+  if (enemy) {
+    return { angle: Math.atan2(enemy.y - fromY, enemy.x - fromX), hasTarget: true, enemy };
+  }
+  return { angle: 0, hasTarget: false };
+}
+
+function rollDamageWithCrit(baseDmg, forceCrit = false) {
+  const isCrit = forceCrit || Math.random() < player.critChance;
+  return {
+    amount: Math.round((isCrit ? baseDmg * player.critMult : baseDmg) * 10) / 10,
+    isCrit
+  };
+}
+
+// Auto-Attack across all 3 PoE 2 Classes (Shadow, Witch, Ranger)
 function executePlayerAutoShooting() {
   const now = Date.now();
   if (now - player.lastShotTime < player.shotCooldown) return;
-  
-  if (player.class === "Witch") {
-    // Find closest enemy
-    let closestEnemy = null;
-    let closestDist = Infinity;
-    
-    enemies.forEach(e => {
-      if (e.isDead || !e.active) return;
-      const dx = e.x - player.x;
-      const dy = e.y - player.y;
-      const dist = Math.sqrt(dx * dx + dy * dy);
-      if (dist < closestDist) {
-        closestDist = dist;
-        closestEnemy = e;
-      }
-    });
-    
-    if (closestEnemy) {
-      player.lastShotTime = now;
-      const dx = closestEnemy.x - player.x;
-      const dy = closestEnemy.y - player.y;
-      const angle = Math.atan2(dy, dx);
-      
-      const speed = 2.5; // Sparks move chaoticly but start towards target
-      const vx = Math.cos(angle) * speed;
-      const vy = Math.sin(angle) * speed;
-      
-      // Fire 2 Spark projectiles
-      projectiles.push(new GameProjectile(player.x, player.y, vx, vy, "#22d3ee", player.damage, true));
-      setTimeout(() => {
-        if (currentGameState === GameState.PLAY) {
-          projectiles.push(new GameProjectile(player.x, player.y, vx * 0.9, vy * 0.9, "#22d3ee", player.damage, true));
-        }
-      }, 80);
-      
-      if (!gameMuted) playLootClickAudio();
+
+  const { angle, hasTarget } = getAimAngle(player.x, player.y);
+  if (!hasTarget && aimMode !== "cursor") return;
+
+  if (player.class === "Shadow") {
+    player.lastShotTime = now;
+    const count = 2 + (player.extraProjectiles || 0);
+    const speed = 7.4;
+    const spread = 0.14;
+    const startAng = angle - (spread * (count - 1)) / 2;
+
+    for (let i = 0; i < count; i++) {
+      const ang = startAng + i * spread;
+      const dmgRoll = rollDamageWithCrit(player.damage);
+      projectiles.push(
+        new GameProjectile(
+          player.x,
+          player.y,
+          Math.cos(ang) * speed,
+          Math.sin(ang) * speed,
+          dmgRoll.isCrit ? "#e879f9" : "#34d399",
+          dmgRoll.amount,
+          false,
+          {
+            isDagger: true,
+            isCrit: dmgRoll.isCrit,
+            appliesPoison: true,
+            pierceCount: 1 + (player.extraPierce || 0),
+            chainCount: player.extraChain || 0
+          }
+        )
+      );
     }
-  } 
-  else if (player.class === "Ranger") {
-    // Find closest or face direction
-    let closestEnemy = null;
-    let closestDist = Infinity;
-    
+
+    // Close-quarters Venom Dagger Slash Arc cleave (95px)
+    const slashRadius = 95 * player.aoeScale;
+    let hitMelee = false;
     enemies.forEach(e => {
       if (e.isDead || !e.active) return;
-      const dx = e.x - player.x;
-      const dy = e.y - player.y;
-      const dist = Math.sqrt(dx * dx + dy * dy);
-      if (dist < closestDist) {
-        closestDist = dist;
-        closestEnemy = e;
+      if (Math.hypot(e.x - player.x, e.y - player.y) <= slashRadius + e.radius) {
+        const dmgRoll = rollDamageWithCrit(player.damage * 0.85);
+        applyDamageToEnemy(e, dmgRoll.amount, { isCrit: dmgRoll.isCrit, appliesPoison: true, sourceLabel: "slash" });
+        hitMelee = true;
       }
     });
-    
-    // Shoot towards closest, do NOT fire if no enemies are active/alive!
-    if (closestEnemy) {
-      const angle = Math.atan2(closestEnemy.y - player.y, closestEnemy.x - player.x);
-      
-      player.lastShotTime = now;
-      const speed = 6.5;
-      
-      // Split Arrow Fan (3 arrows at angles: -12deg, 0deg, 12deg)
-      const angles = [angle - 0.2, angle, angle + 0.2];
-      
-      angles.forEach(ang => {
-        const vx = Math.cos(ang) * speed;
-        const vy = Math.sin(ang) * speed;
-        projectiles.push(new GameProjectile(player.x, player.y, vx, vy, "#38bdf8", player.damage, false));
+    if (hitMelee) {
+      particleEffects.push({
+        isSlashArc: true,
+        x: player.x,
+        y: player.y,
+        angle,
+        radius: slashRadius * 0.72,
+        color: "#34d399",
+        age: 0,
+        maxAge: 10
       });
-      
-      if (!gameMuted) playLootClickAudio();
     }
+    if (!gameMuted) playLootClickAudio();
+  } else if (player.class === "Witch") {
+    player.lastShotTime = now;
+    const speed = 3.2;
+    const count = 3 + (player.extraProjectiles || 0);
+    for (let i = 0; i < count; i++) {
+      const jitter = (i - (count - 1) / 2) * 0.25;
+      const dmgRoll = rollDamageWithCrit(player.damage);
+      projectiles.push(
+        new GameProjectile(
+          player.x,
+          player.y,
+          Math.cos(angle + jitter) * speed,
+          Math.sin(angle + jitter) * speed,
+          dmgRoll.isCrit ? "#e879f9" : "#22d3ee",
+          dmgRoll.amount,
+          true,
+          {
+            isCrit: dmgRoll.isCrit,
+            pierceCount: player.extraPierce || 0,
+            chainCount: 1 + (player.extraChain || 0)
+          }
+        )
+      );
+    }
+    if (!gameMuted) playLootClickAudio();
+  } else if (player.class === "Ranger") {
+    player.lastShotTime = now;
+    const speed = 6.8;
+    const count = 3 + (player.extraProjectiles || 0);
+    const step = 0.16;
+    const startAng = angle - (step * (count - 1)) / 2;
+
+    for (let i = 0; i < count; i++) {
+      const ang = startAng + i * step;
+      const dmgRoll = rollDamageWithCrit(player.damage);
+      projectiles.push(
+        new GameProjectile(
+          player.x,
+          player.y,
+          Math.cos(ang) * speed,
+          Math.sin(ang) * speed,
+          dmgRoll.isCrit ? "#fde047" : "#38bdf8",
+          dmgRoll.amount,
+          false,
+          {
+            isCrit: dmgRoll.isCrit,
+            appliesPoison: player.ascendancy === "Pathfinder",
+            pierceCount: 2 + (player.extraPierce || 0),
+            chainCount: player.extraChain || 0
+          }
+        )
+      );
+    }
+    if (!gameMuted) playLootClickAudio();
   }
 }
 
 // Spawner rules
-// Procedural progression: Zombies waves 1-3, Spiders middle 1/3, Ghosts last 1/3 of boss cycle
 function getEnemyTypesForWave(w) {
   const bossWaves = [8, 18, 30, 44, 60, 78, 98];
   let prevBoss = 0;
   let nextBoss = 8;
-  
+
   for (let i = 0; i < bossWaves.length; i++) {
     if (w < bossWaves[i]) {
       nextBoss = bossWaves[i];
-      if (i > 0) {
-        prevBoss = bossWaves[i - 1];
-      }
+      if (i > 0) prevBoss = bossWaves[i - 1];
       break;
     }
   }
-  
   if (w >= bossWaves[bossWaves.length - 1]) {
     prevBoss = bossWaves[bossWaves.length - 1];
     nextBoss = prevBoss + 20;
   }
-  
+
   const L = nextBoss - prevBoss;
-  const pos = w - prevBoss;
-  const fraction = pos / L;
-  
-  if (fraction <= 0.33) {
-    return ["zombie"];
-  } else if (fraction <= 0.67) {
-    return ["zombie", "spider"];
+  const fraction = (w - prevBoss) / L;
+
+  if (fraction <= 0.30) {
+    return w >= 5 ? ["zombie", "zealot"] : ["zombie"];
+  } else if (fraction <= 0.65) {
+    return w >= 5 ? ["zombie", "spider", "zealot"] : ["zombie", "spider"];
   } else {
-    return ["zombie", "spider", "ghost"];
+    return w >= 5 ? ["zombie", "spider", "ghost", "zealot"] : ["zombie", "spider", "ghost"];
   }
 }
 
 function handleEnemySpawning() {
   const now = Date.now();
-  
+
   if (activeApeBoss) {
-    lastWaveSpawnTime = now; // keep resetting timer so waves don't tick while boss is active!
+    lastWaveSpawnTime = now;
     return;
   }
-  
-  // Spawn every 14 seconds (denser and faster wave frequency)
+
   if (now - lastWaveSpawnTime > 14000) {
     lastWaveSpawnTime = now;
-    
-    // Wave calculations: smooth exponential curves, boosted for high density
-    const count = baseEnemyCount + Math.floor(wave * 1.5 + Math.pow(wave, 1.35) * 0.65);
-    
-    // Choose spawn positions offscreen
+
+    const count = baseEnemyCount + Math.floor(wave * 1.35 + Math.pow(wave, 1.25) * 0.55);
     const forestLoaded = forestBgFrames.length > 0 && forestBgFrames[0].complete && forestBgFrames[0].naturalWidth > 0;
-    
     const allowedTypes = getEnemyTypesForWave(wave);
-    
+
+    let elitesSpawned = 0;
+    const maxElitesThisWave = wave >= 3 ? Math.min(3, 1 + Math.floor(wave / 5)) : 0;
+
     for (let i = 0; i < count; i++) {
       let sx, sy;
-      const border = Math.floor(Math.random() * 4); // 0: Top, 1: Right, 2: Bottom, 3: Left
-      
-      if (border === 0) { 
-        sx = Math.random() * canvas.width; 
-        sy = forestLoaded ? 360 + 55 : -20; 
+      const border = Math.floor(Math.random() * 4);
+      if (border === 0) {
+        sx = Math.random() * canvas.width;
+        sy = forestLoaded ? 360 + 55 : -20;
+      } else if (border === 1) {
+        sx = canvas.width + 20;
+        sy = forestLoaded ? 360 + 65 + Math.random() * (canvas.height - 360 - 130) : Math.random() * canvas.height;
+      } else if (border === 2) {
+        sx = Math.random() * canvas.width;
+        sy = canvas.height + 20;
+      } else {
+        sx = -20;
+        sy = forestLoaded ? 360 + 65 + Math.random() * (canvas.height - 360 - 130) : Math.random() * canvas.height;
       }
-      else if (border === 1) { 
-        sx = canvas.width + 20; 
-        sy = forestLoaded ? 360 + 65 + Math.random() * (canvas.height - 360 - 130) : Math.random() * canvas.height; 
-      }
-      else if (border === 2) { 
-        sx = Math.random() * canvas.width; 
-        sy = canvas.height + 20; 
-      }
-      else { 
-        sx = -20; 
-        sy = forestLoaded ? 360 + 65 + Math.random() * (canvas.height - 360 - 130) : Math.random() * canvas.height; 
-      }
-      
+
       const type = allowedTypes[Math.floor(Math.random() * allowedTypes.length)];
-      enemies.push(new Enemy(sx, sy, type));
+      const makeElite = elitesSpawned < maxElitesThisWave && Math.random() < 0.16;
+      if (makeElite) elitesSpawned++;
+      enemies.push(new Enemy(sx, sy, type, makeElite));
     }
-    
-    // Spawn Boss Chieftain Ape! (spaced out dynamically at waves 8, 18, 30, 44, 60, 78, 98)
+
+    // Spawn Conqueror's Faction Shrine every 3 waves
+    if (wave >= 3 && wave % 3 === 0 && shrines.length < 2) {
+      const factions = ["Karui", "Ezomyte", "Maraketh"];
+      const f = factions[Math.floor(Math.random() * factions.length)];
+      shrines.push({
+        x: 240 + Math.random() * 1120,
+        y: 440 + Math.random() * 340,
+        faction: f,
+        radius: 26,
+        age: 0
+      });
+    }
+
+    // Spawn Boss Chieftain Ape!
     const bossWaves = [8, 18, 30, 44, 60, 78, 98];
     if (bossWaves.includes(wave) && !activeApeBoss) {
       activeApeBoss = new Enemy(canvas.width / 2, -350, "ape");
       enemies.push(activeApeBoss);
-      
-      // Hype splash note on HUD
       particleEffects.push({
         x: canvas.width / 2,
         y: 120,
-        text: "🚨 WARNING: OLE-APE BOSS SPAWNED! slam incoming!",
+        text: "🚨 WARNING: OLE-APE BOSS SPAWNED! SLAM INCOMING!",
         color: "#dc2626",
         age: 0,
         maxAge: 100
       });
     }
-    // Spawn Guild Banker Creg! (10% chance on wave spawn if unlocked & no active banker is alive)
+
+    // Spawn Guild Banker Creg!
     const hasBanker = enemies.some(e => e.type === "banker");
-    if (guildBankerUnlocked && !hasBanker && Math.random() < 0.10 && wave >= 2) {
-      let sx, sy;
+    if (guildBankerUnlocked && !hasBanker && Math.random() < 0.12 && wave >= 2) {
       const border = Math.floor(Math.random() * 4);
-      if (border === 0) { 
-        sx = Math.random() * canvas.width; 
-        sy = forestLoaded ? 360 + 65 : -20; 
-      }
-      else if (border === 1) { 
-        sx = canvas.width + 20; 
-        sy = forestLoaded ? 360 + 65 + Math.random() * (canvas.height - 360 - 130) : Math.random() * canvas.height; 
-      }
-      else if (border === 2) { 
-        sx = Math.random() * canvas.width; 
-        sy = canvas.height + 20; 
-      }
-      else { 
-        sx = -20; 
-        sy = forestLoaded ? 360 + 65 + Math.random() * (canvas.height - 360 - 130) : Math.random() * canvas.height; 
-      }
-      
-      const bankerNPC = new Enemy(sx, sy, "banker");
-      enemies.push(bankerNPC);
-      
-      // Hype HUD alert
+      let sx = border === 1 ? canvas.width + 20 : border === 3 ? -20 : Math.random() * canvas.width;
+      let sy = border === 0 ? (forestLoaded ? 360 + 65 : -20) : border === 2 ? canvas.height + 20 : (forestLoaded ? 360 + 65 + Math.random() * 380 : Math.random() * canvas.height);
+      enemies.push(new Enemy(sx, sy, "banker"));
       particleEffects.push({
         x: canvas.width / 2,
         y: 100,
@@ -3954,68 +4531,383 @@ function handleEnemySpawning() {
         age: 0,
         maxAge: 130
       });
-      
-      // Reset banker deduction tracking for this event
       bankerDeductedChaosThisRun = 0;
-      
-      // Trigger banker chase soundtrack
-      setTimeout(() => {
-        syncGameMusic();
-      }, 50);
+      setTimeout(() => syncGameMusic(), 50);
     }
-    
+
     wave++;
-    document.getElementById("gameWaveText").textContent = wave - 1;
+    const waveEl = document.getElementById("gameWaveText");
+    if (waveEl) waveEl.textContent = wave - 1;
   }
+}
+
+function detonateShadowTrap(trap) {
+  const radius = (trap.radius || 85) * player.aoeScale;
+  const dmgRoll = rollDamageWithCrit(player.damage * (trap.dmgMult || 2.1), trap.forceCrit);
+  particleEffects.push({
+    isSlamRing: true,
+    x: trap.x,
+    y: trap.y,
+    radius,
+    color: trap.color || "rgba(192, 132, 252, 0.85)",
+    age: 0,
+    maxAge: 18,
+    hasHitPlayer: true
+  });
+  enemies.forEach(e => {
+    if (!e.active || e.isDead) return;
+    if (Math.hypot(e.x - trap.x, e.y - trap.y) <= radius + e.radius) {
+      applyDamageToEnemy(e, dmgRoll.amount, { isCrit: dmgRoll.isCrit, appliesPoison: true });
+    }
+  });
+  if (!gameMuted) playChaosAudioFallback();
+}
+
+function applyDamageToEnemy(e, rawAmount, opts = {}) {
+  if (!e || !e.active || e.isDead) return;
+  let dmg = rawAmount;
+  if (e.despairTimer > 0) dmg *= 1.25;
+  if (opts.appliesDespair) e.despairTimer = 4.0;
+  dmg = Math.round(dmg * 10) / 10;
+
+  if (e.type === "ape") {
+    if (e.isEnrageCasting) return;
+    if (!e.enraged) {
+      const threshold = e.maxHp / 3;
+      if (e.hp - dmg < threshold) {
+        e.hp = threshold;
+        e.isEnrageCasting = true;
+        e.enrageTimer = 90;
+        e.vx = 0;
+        e.vy = 0;
+        particleEffects.push({ x: e.x, y: e.y - 45, text: "🚨 BOSS ENRAGING! SHIELD UP!", color: "#dc2626", age: 0, maxAge: 90 });
+        if (!gameMuted) try { playSynthRoarSound(); } catch (_) {}
+        return;
+      }
+    }
+  }
+
+  e.hp -= dmg;
+  e.lastHitTime = Date.now();
+
+  if (opts.appliesPoison) {
+    const pMult = 1 + (player.poisonBonusPct || 0) / 100;
+    e.poisonDmg = Math.max(e.poisonDmg, player.damage * 0.45 * pMult);
+    e.poisonTimer = 2.5;
+  }
+
+  if (e.type === "banker") {
+    const roll = Math.random();
+    let dropKey = "scroll";
+    if (roll < 0.005) dropKey = "mirror";
+    else if (roll < 0.015) dropKey = "divine";
+    else if (roll < 0.055) dropKey = "exalted";
+    else if (roll < 0.095) dropKey = "annulment";
+    else if (roll < 0.175) dropKey = "vaal";
+    else if (roll < 0.425) dropKey = "chaos";
+    else if (roll < 0.575) dropKey = "regal";
+    else if (roll < 0.725) dropKey = "alchemy";
+    else if (roll < 0.825) dropKey = "transmute";
+    else if (roll < 0.925) dropKey = "augmentation";
+    bankerDeductedChaosThisRun += CURRENCY_CONFIG[dropKey].worth;
+    groundLoot.push(new GroundLoot(e.x + (Math.random() * 20 - 10), e.y + (Math.random() * 20 - 10), dropKey));
+  }
+
+  particleEffects.push({
+    x: e.x + (Math.random() * 12 - 6),
+    y: e.y - 8,
+    text: opts.isCrit ? `💥${dmg}` : `${dmg}`,
+    color: opts.isCrit ? "#fde047" : opts.appliesPoison ? "#4ade80" : "#e2e8f0",
+    age: 0,
+    maxAge: 24
+  });
+
+  if (e.hp <= 0) {
+    handleEnemyKilled(e);
+  }
+}
+
+function handleEnemyKilled(e) {
+  if (!e || e.isDead) return;
+  runStats.kills++;
+  runStats.rampageKills++;
+  runStats.rampageTimer = 4.5;
+
+  // Vampiric Leech heal
+  if (player.skills.vampiricLeech > 0 && player.hp > 0) {
+    player.hp = Math.min(player.maxHp, player.hp + player.skills.vampiricLeech * 2);
+  }
+
+  // Shadow kill resets Shroud cooldown!
+  if (player.class === "Shadow") {
+    if (e.isElite || e.isBoss) {
+      player.lastShroudTime = 0;
+    } else {
+      player.lastShroudTime = Math.max(0, player.lastShroudTime - 600);
+    }
+  }
+
+  // Herald of Plague / Infernalist death explosion
+  if (player.skills.heraldOfPlague > 0) {
+    const rad = (70 + player.skills.heraldOfPlague * 15) * player.aoeScale;
+    const expDmg = Math.round(player.damage * (0.9 + player.skills.heraldOfPlague * 0.35));
+    particleEffects.push({
+      isSlamRing: true,
+      x: e.x,
+      y: e.y,
+      radius: rad,
+      color: "rgba(132, 204, 22, 0.55)",
+      age: 0,
+      maxAge: 14,
+      hasHitPlayer: true
+    });
+    enemies.forEach(other => {
+      if (other !== e && other.active && !other.isDead && Math.hypot(other.x - e.x, other.y - e.y) <= rad + other.radius) {
+        other.hp -= expDmg;
+        if (other.hp <= 0) handleEnemyKilled(other);
+      }
+    });
+  }
+
+  if (e.type === "banker") {
+    e.active = false;
+    runStats.cregsRobbed++;
+    const jackpot = ["divine", "exalted", "exalted", "annulment", "vaal", "vaal", "chaos", "chaos", "chaos", "chaos", "regal", "regal", "alchemy", "alchemy", "transmute", "augmentation"];
+    if (Math.random() < 0.025) jackpot.push("mirror");
+    jackpot.forEach(k => {
+      groundLoot.push(new GroundLoot(e.x + (Math.random() * 34 - 17), e.y + (Math.random() * 34 - 17), k));
+      bankerDeductedChaosThisRun += CURRENCY_CONFIG[k].worth;
+    });
+    particleEffects.push({ x: e.x, y: e.y - 20, text: "💥 CREG DEFEATED! RESERVES LOOTED!", color: "#fbbf24", age: 0, maxAge: 110 });
+    if (bankerDeductedChaosThisRun > 0) submitBankerDeduction(bankerDeductedChaosThisRun);
+    xpGems.push(new XpGem(e.x, e.y, 24, true));
+    setTimeout(() => syncGameMusic(), 100);
+    return;
+  }
+
+  e.isDead = true;
+  e.deathTimer = e.type === "ape" ? 60 : e.type === "spider" ? 42 : 28;
+  e.vx = 0;
+  e.vy = 0;
+
+  if (e.type === "ape") {
+    activeApeBoss = null;
+    runStats.bossesSlain++;
+    dropWeaponFromKill(e.x, e.y, "boss");
+  } else if (e.isElite) {
+    dropWeaponFromKill(e.x, e.y, "elite");
+  }
+
+  rollMobLoot(e.x, e.y, e.isBoss, e.isElite);
+  const baseXp = e.isBoss ? 55 : e.isElite ? 10 : e.type === "ghost" || e.type === "zealot" ? 3 : 1;
+  const scaledXp = Math.ceil(baseXp * (1 + wave * 0.12));
+  xpGems.push(new XpGem(e.x, e.y, scaledXp, e.isBoss || e.isElite));
 }
 
 // Collisions and hits calculations
 function processGamePhysics() {
-  // Tick delayed slams queue
+  const nowMs = Date.now();
+
+  // Tick delayed slams queue with dt60 and pass exact slam radius!
   for (let i = delayedSlams.length - 1; i >= 0; i--) {
-    delayedSlams[i].delay--;
+    delayedSlams[i].delay -= dt60;
     if (delayedSlams[i].delay <= 0) {
-      executeApeSlam(delayedSlams[i].x, delayedSlams[i].y);
+      executeApeSlam(delayedSlams[i].x, delayedSlams[i].y, delayedSlams[i].radius || 120);
       delayedSlams.splice(i, 1);
     }
   }
 
-  // Update background procedural forest effects (fog and blinking eyes)
+  // Sequential Shadow Trap Detonation Cascade
+  for (let i = trapDetonateQueue.length - 1; i >= 0; i--) {
+    trapDetonateQueue[i].delay -= dtSeconds;
+    if (trapDetonateQueue[i].delay <= 0) {
+      detonateShadowTrap(trapDetonateQueue[i].trap);
+      trapDetonateQueue.splice(i, 1);
+    }
+  }
+
+  // Rampage Kill-Streak Decay
+  if (runStats.rampageTimer > 0) {
+    runStats.rampageTimer -= dtSeconds;
+    if (runStats.rampageTimer <= 0) runStats.rampageKills = 0;
+  }
+
+  // Player contact i-frames & Shadow Stealth / Darkness tick
+  if (player.invulnTimer > 0) player.invulnTimer = Math.max(0, player.invulnTimer - dtSeconds);
+  if (player.stealthTimer > 0) {
+    player.stealthTimer = Math.max(0, player.stealthTimer - dtSeconds);
+    player.darkness = Math.min(player.maxDarkness, player.darkness + 14 * dtSeconds);
+    if (player.stealthTimer <= 0 && player.class === "Shadow") {
+      // Auto-trigger Ambush Trap cascade on stealth fade
+      triggerSequentialTrapCascade();
+    }
+  } else if (player.darkness > 0) {
+    player.darkness = Math.max(0, player.darkness - 2.5 * dtSeconds);
+  }
+
+  // Update Spectral Shades (taunt & mirror daggers)
+  for (let i = shades.length - 1; i >= 0; i--) {
+    const sh = shades[i];
+    sh.life -= dtSeconds;
+    sh.fireTimer -= dtSeconds;
+    if (sh.fireTimer <= 0) {
+      sh.fireTimer = 0.55;
+      const { enemy } = findNearestAliveEnemy(sh.x, sh.y);
+      if (enemy) {
+        const ang = Math.atan2(enemy.y - sh.y, enemy.x - sh.x);
+        projectiles.push(
+          new GameProjectile(sh.x, sh.y, Math.cos(ang) * 7.0, Math.sin(ang) * 7.0, "#c084fc", Math.round(player.damage * 0.65 * 10) / 10, false, {
+            isDagger: true,
+            appliesPoison: true,
+            pierceCount: 1
+          })
+        );
+      }
+    }
+    if (sh.life <= 0) shades.splice(i, 1);
+  }
+
+  // Active Skill Gem Procs: Blade Vortex, Lightning Conduit, Frost Nova, Auto Traps
+  if (player.skills.bladeVortex > 0) {
+    player.bladeVortexAngle += 3.6 * dtSeconds;
+    const bladeCount = Math.min(6, 1 + player.skills.bladeVortex);
+    const orbitR = 54 * player.aoeScale;
+    for (let b = 0; b < bladeCount; b++) {
+      const a = player.bladeVortexAngle + (b * Math.PI * 2) / bladeCount;
+      const bx = player.x + Math.cos(a) * orbitR;
+      const by = player.y + Math.sin(a) * orbitR;
+      enemies.forEach(e => {
+        if (!e.active || e.isDead || (e._bvHitCd || 0) > nowMs) return;
+        if (Math.hypot(e.x - bx, e.y - by) < e.radius + 14) {
+          e._bvHitCd = nowMs + 280;
+          applyDamageToEnemy(e, Math.round(player.damage * (0.55 + player.skills.bladeVortex * 0.2)), { appliesPoison: player.class === "Shadow" });
+        }
+      });
+    }
+  }
+
+  if (player.skills.lightningConduit > 0 && nowMs - player.lastConduitTime > 2600) {
+    const { enemy } = findNearestAliveEnemy(player.x, player.y);
+    if (enemy) {
+      player.lastConduitTime = nowMs;
+      const targets = [enemy];
+      enemies.forEach(e => {
+        if (targets.length < 2 + player.skills.lightningConduit && e !== enemy && e.active && !e.isDead && Math.hypot(e.x - enemy.x, e.y - enemy.y) < 190) {
+          targets.push(e);
+        }
+      });
+      targets.forEach((t, idx) => {
+        const prev = idx === 0 ? player : targets[idx - 1];
+        particleEffects.push({ isBeam: true, startX: prev.x, startY: prev.y, endX: t.x, endY: t.y, color: "#38bdf8", age: 0, maxAge: 14 });
+        applyDamageToEnemy(t, Math.round(player.damage * (1.2 + player.skills.lightningConduit * 0.45)), {});
+      });
+    }
+  }
+
+  if (player.skills.frostNova > 0 && nowMs - player.lastFrostNovaTime > 3800) {
+    player.lastFrostNovaTime = nowMs;
+    const rad = (115 + player.skills.frostNova * 22) * player.aoeScale;
+    particleEffects.push({ isSlamRing: true, x: player.x, y: player.y, radius: rad, color: "rgba(56, 189, 248, 0.7)", age: 0, maxAge: 20, hasHitPlayer: true });
+    enemies.forEach(e => {
+      if (e.active && !e.isDead && Math.hypot(e.x - player.x, e.y - player.y) <= rad + e.radius) {
+        e.chillTimer = 3.0;
+        applyDamageToEnemy(e, Math.round(player.damage * (0.8 + player.skills.frostNova * 0.3)), {});
+      }
+    });
+  }
+
+  if (player.skills.trapChain > 0 && nowMs - player.lastAutoTrapTime > 3200) {
+    player.lastAutoTrapTime = nowMs;
+    dormantTraps.push({
+      x: player.x,
+      y: player.y,
+      radius: 80 + player.skills.trapChain * 12,
+      dmgMult: 1.6 + player.skills.trapChain * 0.35,
+      color: "rgba(74, 222, 128, 0.85)",
+      armDelay: 0.45,
+      autoTrigger: true
+    });
+  }
+
+  // Update dormant traps (auto traps arm and detonate on enemy proximity)
+  for (let i = dormantTraps.length - 1; i >= 0; i--) {
+    const t = dormantTraps[i];
+    if (t.armDelay > 0) t.armDelay -= dtSeconds;
+    if (t.autoTrigger && t.armDelay <= 0) {
+      const hit = enemies.some(e => e.active && !e.isDead && Math.hypot(e.x - t.x, e.y - t.y) < t.radius * 0.65 + e.radius);
+      if (hit) {
+        detonateShadowTrap(t);
+        dormantTraps.splice(i, 1);
+      }
+    }
+  }
+
+  // Conqueror Shrines pickup
+  for (let i = shrines.length - 1; i >= 0; i--) {
+    const s = shrines[i];
+    s.age += dt60;
+    if (Math.hypot(player.x - s.x, player.y - s.y) < player.radius + s.radius) {
+      if (s.faction === "Karui") {
+        player.damage = Math.round(player.damage * 1.15 * 10) / 10;
+        particleEffects.push({ x: s.x, y: s.y - 20, text: "🔥 KARUI SHRINE: +15% DMG + LOOT!", color: "#ef4444", age: 0, maxAge: 80 });
+      } else if (s.faction === "Ezomyte") {
+        player.es = player.maxEs;
+        player.hp = player.maxHp;
+        player.invulnTimer = 2.5;
+        particleEffects.push({ x: s.x, y: s.y - 20, text: "🛡️ EZOMYTE SHRINE: FULL HEAL + AEGIS!", color: "#fbbf24", age: 0, maxAge: 80 });
+      } else {
+        player.speed = Math.round(player.speed * 1.10 * 100) / 100;
+        player.shotCooldown = Math.max(95, Math.round(player.shotCooldown * 0.9));
+        particleEffects.push({ x: s.x, y: s.y - 20, text: "🌪️ MARAKETH SHRINE: +10% SPEED & HASTE!", color: "#10b981", age: 0, maxAge: 80 });
+      }
+      rollMobLoot(s.x, s.y, false, true);
+      if (!gameMuted) playDivineAudioFallback();
+      shrines.splice(i, 1);
+    }
+  }
+
+  // Vaal Blood Runes telegraph & detonation
+  for (let i = bloodRunes.length - 1; i >= 0; i--) {
+    const r = bloodRunes[i];
+    r.timer -= dtSeconds;
+    if (r.timer <= 0) {
+      if (!player.isRolling && player.invulnTimer <= 0 && Math.hypot(player.x - r.x, player.y - r.y) <= r.radius + player.radius) {
+        applyPlayerDamage(r.damage, "🩸 BLOOD RUNE!");
+      }
+      particleEffects.push({ isSlamRing: true, x: r.x, y: r.y, radius: r.radius, color: "rgba(220, 38, 38, 0.8)", age: 0, maxAge: 14, hasHitPlayer: true });
+      bloodRunes.splice(i, 1);
+    }
+  }
+
   updateProceduralForestEffects();
 
   // Move player (Dodge roll overrides standard steering)
   if (player.isRolling) {
-    player.x += player.rollVx;
-    player.y += player.rollVy;
-    
-    // Spawn ghostly trail particles
+    player.x += player.rollVx * dt60;
+    player.y += player.rollVy * dt60;
     particleEffects.push({
       x: player.x,
       y: player.y,
       isTrail: true,
-      color: player.class === "Ranger" ? "rgba(15, 118, 110, 0.42)" : "rgba(88, 28, 135, 0.42)",
+      color: player.class === "Shadow" ? "rgba(168, 85, 247, 0.45)" : player.class === "Ranger" ? "rgba(15, 118, 110, 0.42)" : "rgba(88, 28, 135, 0.42)",
       age: 0,
       maxAge: 12
     });
-    
-    player.rollTimer--;
+    player.rollTimer -= dt60;
     if (player.rollTimer <= 0) {
       player.isRolling = false;
     }
   } else {
-    player.x += player.vx;
-    player.y += player.vy;
-  }
-  
-  // Freeze debuff timer
-  if (player.frozen) {
-    player.freezeTimer--;
-    if (player.freezeTimer <= 0) {
-      player.frozen = false;
-    }
+    const stealthBoost = player.stealthTimer > 0 ? 1.2 : 1.0;
+    player.x += player.vx * stealthBoost * dt60;
+    player.y += player.vy * stealthBoost * dt60;
   }
 
-  // Bounds checks player dynamically depending on active forest background horizon
+  if (player.frozen) {
+    player.freezeTimer -= dt60;
+    if (player.freezeTimer <= 0) player.frozen = false;
+  }
+
   player.x = Math.max(player.radius, Math.min(canvas.width - player.radius, player.x));
   const forestLoaded = forestBgFrames.length > 0 && forestBgFrames[0].complete && forestBgFrames[0].naturalWidth > 0;
   const minY = forestLoaded ? 360 + player.radius : player.radius;
@@ -4023,33 +4915,27 @@ function processGamePhysics() {
 
   // Poison damage over time ticking
   if (player.poisonRemaining > 0 && player.hp > 0) {
-    const tickAmt = Math.min(player.poisonRemaining, 0.08);
+    const tickAmt = Math.min(player.poisonRemaining, 0.08 * dt60);
     player.hp = Math.max(0, player.hp - tickAmt);
     player.poisonRemaining -= tickAmt;
-    if (player.hp <= 0) {
-      handlePlayerDeath();
-    }
+    if (player.hp <= 0) handlePlayerDeath();
   }
 
-  // Scaling Health Regeneration (Ramps up based on how long player avoids taking combat hits!)
-  if (player.hp > 0 && player.hp < player.maxHp) {
-    const nowMs = Date.now();
-    const secondsSinceDamage = (nowMs - (player.lastDamageTime || 0)) / 1000;
-    
-    if (secondsSinceDamage >= 5.0) { // Unhit for 5+ seconds!
-      // Base regen: 0.012 HP per frame (approx 0.7 HP per second)
-      const baseRegen = 0.012;
-      
-      // Ramping rate: increases rate by 12% for every second above 5s of safety, up to 4.0x max multiplier
-      const rampMultiplier = 1.0 + Math.min(3.0, (secondsSinceDamage - 5.0) * 0.12);
-      
-      player.hp = Math.min(player.maxHp, player.hp + baseRegen * rampMultiplier);
-    }
+  // Energy Shield Recharge (after 3.5s without taking a hit)
+  const secondsSinceDamage = (nowMs - (player.lastDamageTime || 0)) / 1000;
+  if (player.maxEs > 0 && player.es < player.maxEs && secondsSinceDamage >= 3.5) {
+    player.es = Math.min(player.maxEs, player.es + (6 + player.maxEs * 0.25) * dtSeconds);
   }
 
-  // Chill slow stacks decay ticking (decays 1 stack every 2 seconds / 120 updates)
+  // Scaling Health Regeneration
+  if (player.hp > 0 && player.hp < player.maxHp && secondsSinceDamage >= 4.5) {
+    const baseRegen = 0.015 * (player.ascendancy === "Pathfinder" ? 2.0 : 1.0);
+    const rampMultiplier = 1.0 + Math.min(3.0, (secondsSinceDamage - 4.5) * 0.12);
+    player.hp = Math.min(player.maxHp, player.hp + baseRegen * rampMultiplier * dt60);
+  }
+
   if (player.slowStacks > 0) {
-    player.slowTimer = (player.slowTimer || 0) + 1;
+    player.slowTimer = (player.slowTimer || 0) + dt60;
     if (player.slowTimer >= 120) {
       player.slowStacks--;
       player.slowTimer = 0;
@@ -4058,410 +4944,169 @@ function processGamePhysics() {
     player.slowTimer = 0;
   }
 
-  // Move projectiles
   projectiles.forEach(p => p.update());
   projectiles = projectiles.filter(p => p.active);
 
-  // Move enemy projectiles
   enemyProjectiles.forEach(ep => ep.update());
   enemyProjectiles = enemyProjectiles.filter(ep => ep.active);
 
-  // Move enemies
   enemies.forEach(e => e.update());
   enemies = enemies.filter(e => e.active);
 
-  // Loot triggers
+  xpGems.forEach(g => g.update());
+  xpGems = xpGems.filter(g => g.active);
+
   groundLoot.forEach(l => l.update());
   groundLoot = groundLoot.filter(l => l.active);
 
   // Update particles
   particleEffects.forEach(p => {
-    p.age++;
-    if (p.isBeam) return;
-    
+    p.age += dt60;
+    if (p.isBeam || p.isSlashArc) return;
     if (p.isProjectileTrail) {
-      if (p.vx) p.x += p.vx;
-      if (p.vy) p.y += p.vy;
+      if (p.vx) p.x += p.vx * dt60;
+      if (p.vy) p.y += p.vy * dt60;
       return;
     }
-    
     if (p.isAmbientLeaf) {
-      if (p.vx) p.x += p.vx;
-      if (p.vy) p.y += p.vy;
-      if (p.va) p.angle += p.va;
-      
-      // Memory leak guard: instantly expire when off-screen boundary is crossed!
-      if (p.x < -50 || p.y > 950) {
-        p.age = p.maxAge;
-      }
+      if (p.vx) p.x += p.vx * dt60;
+      if (p.vy) p.y += p.vy * dt60;
+      if (p.va) p.angle += p.va * dt60;
+      if (p.x < -50 || p.y > 950) p.age = p.maxAge;
       return;
     }
-    
     if (p.isSlamRing) {
-      // Telegraph warning indicator: only deal damage during the final flash-red danger phase (pct >= 0.75)
       const pct = p.age / p.maxAge;
       if (pct >= 0.75 && !p.hasHitPlayer && player.hp > 0 && currentGameState === GameState.PLAY) {
-        const dx = player.x - p.x;
-        const dy = player.y - p.y;
-        const dist = Math.sqrt(dx * dx + dy * dy);
-        
-        // Is player inside the danger zone when it explodes?
+        const dist = Math.hypot(player.x - p.x, player.y - p.y);
         if (dist <= p.radius + player.radius) {
-          if (player.isRolling) {
+          if (player.isRolling || player.invulnTimer > 0) {
             p.hasHitPlayer = true;
-            particleEffects.push({
-              x: player.x,
-              y: player.y - 15,
-              text: "DODGED!",
-              color: "#a7f3d0",
-              age: 0,
-              maxAge: 35
-            });
+            particleEffects.push({ x: player.x, y: player.y - 15, text: "DODGED!", color: "#a7f3d0", age: 0, maxAge: 35 });
           } else {
             p.hasHitPlayer = true;
-            player.hp = Math.max(0, player.hp - 10); // Halved shockwave damage again to prevent sudden overlapping one-shots
-            player.lastDamageTime = Date.now();
-            
-            particleEffects.push({
-              x: player.x,
-              y: player.y - 12,
-              text: "-10 HP",
-              color: "#ef4444",
-              age: 0,
-              maxAge: 40
-            });
-            
-            triggerPlayerHitEffect();
-            if (!gameMuted) playRipAudioFallback();
-            
-            if (player.hp <= 0) {
-              handlePlayerDeath();
-            }
+            applyPlayerDamage(12, "-12 HP");
           }
         }
       }
       return;
     }
-    
-    // float text upwards
-    p.y -= 0.6;
+    p.y -= 0.6 * dt60;
   });
   particleEffects = particleEffects.filter(p => p.age < p.maxAge);
 
   // 1. PROJECTILE VS ENEMY COLLISIONS
   projectiles.forEach(p => {
     enemies.forEach(e => {
-      if (!p.active || !e.active || e.isDead) return;
-      
-      const dx = p.x - e.x;
-      const dy = p.y - e.y;
-      const dist = Math.sqrt(dx * dx + dy * dy);
-      
-      if (dist < p.radius + e.radius) {
-        // Hit!
-        if (e.type === "ape") {
-          if (e.isEnrageCasting) {
-            // Boss is invulnerable while enraging/channeling!
-            p.active = false;
-            if (Math.random() < 0.15) {
-              particleEffects.push({
-                x: e.x + (Math.random() * 20 - 10),
-                y: e.y - 20,
-                text: "🛡️ SHIELDED",
-                color: "#fbbf24",
-                age: 0,
-                maxAge: 30
-              });
+      if (!p.active || !e.active || e.isDead || p.hitEnemyIds.has(e)) return;
+      if (Math.hypot(p.x - e.x, p.y - e.y) < p.radius + e.radius) {
+        p.hitEnemyIds.add(e);
+        applyDamageToEnemy(e, p.damage, { isCrit: p.isCrit, appliesPoison: p.appliesPoison, appliesDespair: p.appliesDespair });
+
+        if (p.chainCount > 0) {
+          let nextTarget = null;
+          let bestDist = 200;
+          for (let j = 0; j < enemies.length; j++) {
+            const cand = enemies[j];
+            if (!cand.active || cand.isDead || p.hitEnemyIds.has(cand)) continue;
+            const cd = Math.hypot(cand.x - p.x, cand.y - p.y);
+            if (cd < bestDist) {
+              bestDist = cd;
+              nextTarget = cand;
             }
+          }
+          if (nextTarget) {
+            p.chainCount--;
+            const spd = Math.hypot(p.vx, p.vy) || 5.0;
+            const ang = Math.atan2(nextTarget.y - p.y, nextTarget.x - p.x);
+            p.vx = Math.cos(ang) * spd;
+            p.vy = Math.sin(ang) * spd;
             return;
           }
-          
-          if (!e.enraged) {
-            // Clamp health at exactly 33.3% and trigger enrage invincibility casting!
-            const threshold = e.maxHp / 3;
-            if (e.hp - p.damage < threshold) {
-              e.hp = threshold;
-              e.isEnrageCasting = true;
-              e.enrageTimer = 90;
-              e.vx = 0;
-              e.vy = 0;
-              
-              // Spark breaks, arrow pierces
-              if (p.isSpark) {
-                p.active = false;
-              } else {
-                p.pierceCount--;
-                if (p.pierceCount <= 0) p.active = false;
-              }
-              
-              // Spawn enrage shield indicator
-              particleEffects.push({
-                x: e.x,
-                y: e.y - 45,
-                text: "🚨 BOSS ENRAGING! SHIELD UP!",
-                color: "#dc2626",
-                age: 0,
-                maxAge: 90
-              });
-              
-              if (!gameMuted) {
-                try {
-                  playSynthRoarSound();
-                } catch (err) {
-                  console.log("Synth roar error:", err);
-                }
-              }
-              
-              return;
-            }
-          }
         }
-        
-        e.hp -= p.damage;
-        e.lastHitTime = Date.now();
-        
-        // Creg drops loot on hit!
-        if (e.type === "banker") {
-          const roll = Math.random();
-          let dropKey = null;
-          if (roll < 0.005) {
-            dropKey = "mirror";     // 0.5% chance of Mirror of Kalandra!
-          } else if (roll < 0.015) {
-            dropKey = "divine";     // 1.0% chance of Divine Orb!
-          } else if (roll < 0.055) {
-            dropKey = "exalted";    // 4.0% chance of Exalted Orb!
-          } else if (roll < 0.095) {
-            dropKey = "annulment";  // 4.0% chance of Annulment Orb!
-          } else if (roll < 0.175) {
-            dropKey = "vaal";       // 8.0% chance of Vaal Orb!
-          } else if (roll < 0.425) {
-            dropKey = "chaos";      // 25.0% chance of Chaos Orb!
-          } else if (roll < 0.575) {
-            dropKey = "regal";      // 15.0% chance of Regal Orb!
-          } else if (roll < 0.725) {
-            dropKey = "alchemy";    // 15.0% chance of Alchemy!
-          } else if (roll < 0.825) {
-            dropKey = "transmute";  // 10.0% chance of Transmute!
-          } else if (roll < 0.925) {
-            dropKey = "augmentation";// 10.0% chance of Augmentation!
-          } else {
-            dropKey = "scroll";     // 7.5% chance of Scroll!
-          }
-          
-          if (dropKey) {
-            const lootVal = CURRENCY_CONFIG[dropKey].worth;
-            bankerDeductedChaosThisRun += lootVal;
-            
-            const scatterX = e.x + (Math.random() * 20 - 10);
-            const scatterY = e.y + (Math.random() * 20 - 10);
-            groundLoot.push(new GroundLoot(scatterX, scatterY, dropKey));
-          }
-        }
-        
-        // Spark breaks, arrow pierces
-        if (p.isSpark) {
-          p.active = false;
-        } else {
+
+        if (p.pierceCount > 0) {
           p.pierceCount--;
-          if (p.pierceCount <= 0) p.active = false;
-        }
-        
-        // Spawn damage splash text
-        particleEffects.push({
-          x: e.x + (Math.random() * 10 - 5),
-          y: e.y - 4,
-          text: p.damage,
-          color: p.isSpark ? "#67e8f9" : "#fef08a",
-          age: 0,
-          maxAge: 25
-        });
-
-        // Kill check
-        // Kill check
-        if (e.hp <= 0) {
-          if (e.type === "spider" || e.type === "ape") {
-            // Melee classic zombie or Ape Boss death collapse!
-            e.isDead = true;
-            e.deathTimer = e.type === "ape" ? 60 : 45; // Spiders collapse over 45 updates, Ape Boss over 60
-            e.vx = 0;
-            e.vy = 0;
-            
-            if (e.type === "ape") {
-              activeApeBoss = null; // Clear active reference immediately to restore music and spawn future bosses
-            }
-            
-            // Roll drops! (e.isBoss is true for Ape, rolling 3x items)
-            rollMobLoot(e.x, e.y, e.isBoss);
-            
-            // Award XP (Ape Boss awards massive XP, spiders award 1 XP)
-            const xpGained = e.type === "ape" ? 50 : 1;
-            awardXp(xpGained);
-          } 
-          else {
-            e.active = false;
-            
-            if (e.type === "banker") {
-              // Defeat jackpot! (Gothic 11-currency explosion)
-              const jackpot = [
-                "divine", "exalted", "exalted", "annulment", "vaal", "vaal", 
-                "chaos", "chaos", "chaos", "chaos", "regal", "regal", 
-                "alchemy", "alchemy", "transmute", "augmentation"
-              ];
-              // 2% chance of extra Mirror jackpot drop!
-              if (Math.random() < 0.02) jackpot.push("mirror");
-              
-              jackpot.forEach(k => {
-                const scatterX = e.x + (Math.random() * 30 - 15);
-                const scatterY = e.y + (Math.random() * 30 - 15);
-                groundLoot.push(new GroundLoot(scatterX, scatterY, k));
-                
-                const lootVal = CURRENCY_CONFIG[k].worth;
-                bankerDeductedChaosThisRun += lootVal;
-              });
-              
-              particleEffects.push({
-                x: e.x,
-                y: e.y - 20,
-                text: "💥 CREG DEFEATED! RESERVES LOOTED!",
-                color: "#fbbf24",
-                age: 0,
-                maxAge: 110
-              });
-              
-              if (bankerDeductedChaosThisRun > 0) {
-                submitBankerDeduction(bankerDeductedChaosThisRun);
-              }
-              
-              awardXp(20); // Defeating Creg the Banker awards 20 XP!
-
-              setTimeout(() => {
-                syncGameMusic();
-              }, 100);
-            } else {
-              // Roll normal drops!
-              rollMobLoot(e.x, e.y, e.isBoss);
-              
-              // Award XP
-              const xpGained = e.isBoss ? 50 : (e.type === "ghost" ? 3 : 1);
-              awardXp(xpGained);
-            }
-          }
+        } else {
+          p.active = false;
         }
       }
     });
   });
 
-  // 2. ENEMY VS PLAYER COLLISIONS
-  const now = Date.now();
+  // 2. ENEMY VS PLAYER COLLISIONS (Skip Banker Creg; respect invulnTimer & Energy Shield)
   enemies.forEach(e => {
-    if (e.isDead || !e.active || player.frozen || player.hp <= 0 || currentGameState === GameState.GAMEOVER) return; // Dead, inactive, frozen, or already game over checks
-    
+    if (e.isDead || !e.active || e.type === "banker" || player.frozen || player.hp <= 0 || currentGameState === GameState.GAMEOVER) return;
     const dx = e.x - player.x;
     const dy = e.y - player.y;
     const dist = Math.sqrt(dx * dx + dy * dy);
-    
     if (dist < e.radius + player.radius) {
-      if (player.isRolling) return; // Invulnerable frame! Skip hit calculations.
-      
-      // Hit exile!
-      // Knockback exile slightly to prevent instant death
-      player.x -= (dx / dist) * 12;
-      player.y -= (dy / dist) * 12;
-      
+      if (player.isRolling || player.invulnTimer > 0) return;
+      if (dist > 0.1) {
+        player.x -= (dx / dist) * 14;
+        player.y -= (dy / dist) * 14;
+      }
       if (e.type === "spider") {
         player.poisonRemaining = (player.poisonRemaining || 0) + e.damage;
+        player.invulnTimer = 0.45;
         player.lastDamageTime = Date.now();
-        triggerPlayerHitEffect(); // Red flash and camera rumble!
-        
-        // Floating green poison warning text!
-        particleEffects.push({
-          x: player.x,
-          y: player.y - 12,
-          text: `🤢 POISONED!`,
-          color: "#84cc16",
-          age: 0,
-          maxAge: 35
-        });
+        triggerPlayerHitEffect();
+        particleEffects.push({ x: player.x, y: player.y - 12, text: "🤢 POISONED!", color: "#84cc16", age: 0, maxAge: 35 });
+        if (!gameMuted) playRipAudioFallback();
       } else {
-        player.hp = Math.max(0, player.hp - e.damage);
-        player.lastDamageTime = Date.now();
-        triggerPlayerHitEffect(); // Red flash and camera rumble!
-        
-        // Floating damage text
-        particleEffects.push({
-          x: player.x,
-          y: player.y - 12,
-          text: `-${e.damage}`,
-          color: "#dc2626",
-          age: 0,
-          maxAge: 30
-        });
-      }
-      
-      if (player.hp <= 0) {
-        handlePlayerDeath();
-      } else {
-        if (!gameMuted) playRipAudioFallback(); // ouch tick
+        applyPlayerDamage(e.damage, `-${e.damage}`);
       }
     }
   });
 
   // 3. ENEMY PROJECTILES VS PLAYER COLLISIONS
   enemyProjectiles.forEach(ep => {
-    if (!ep.active || player.hp <= 0 || player.isRolling) return;
-    
-    const dx = ep.x - player.x;
-    const dy = ep.y - player.y;
-    const dist = Math.sqrt(dx * dx + dy * dy);
-    
-    if (dist < ep.radius + player.radius) {
+    if (!ep.active || player.hp <= 0 || player.isRolling || player.invulnTimer > 0) return;
+    if (Math.hypot(ep.x - player.x, ep.y - player.y) < ep.radius + player.radius) {
       ep.active = false;
-      player.hp = Math.max(0, player.hp - ep.damage);
-      
-      // Apply Chill / Slow Stack! Stacks up to 5 times (3% slow per stack)
       player.slowStacks = Math.min(5, (player.slowStacks || 0) + 1);
-      player.slowTimer = 0; // Reset decay timer
-      
-      // Floating chill stack warning text!
-      particleEffects.push({
-        x: player.x,
-        y: player.y - 12,
-        text: `❄️ CHILLED (${player.slowStacks}x)`,
-        color: "#a5f3fc",
-        age: 0,
-        maxAge: 35
-      });
-      
-      triggerPlayerHitEffect(); // Red flash and camera rumble!
-      player.lastDamageTime = Date.now();
-      if (!gameMuted) playRipAudioFallback();
-      
-      if (player.hp <= 0) {
-        handlePlayerDeath();
-      }
+      player.slowTimer = 0;
+      particleEffects.push({ x: player.x, y: player.y - 12, text: `❄️ CHILLED (${player.slowStacks}x)`, color: "#a5f3fc", age: 0, maxAge: 35 });
+      applyPlayerDamage(ep.damage, `-${ep.damage}`);
     }
   });
 
-  // Camera Shake Decay
   if (cameraShake.duration > 0) {
-    cameraShake.duration--;
+    cameraShake.duration -= dt60;
     const intensity = cameraShake.intensity || 8;
-    cameraShake.x = (Math.random() * intensity - intensity / 2);
-    cameraShake.y = (Math.random() * intensity - intensity / 2);
+    cameraShake.x = Math.random() * intensity - intensity / 2;
+    cameraShake.y = Math.random() * intensity - intensity / 2;
   } else {
     cameraShake.x = 0;
     cameraShake.y = 0;
   }
 
-  // Damage Flash Decay
   if (damageFlashIntensity > 0) {
-    damageFlashIntensity = Math.max(0, damageFlashIntensity - 0.04); // decay smoothly over 11-12 updates
+    damageFlashIntensity = Math.max(0, damageFlashIntensity - 0.04 * dt60);
   }
 
-  // Global death check (Triggers correctly regardless of damage source: lasers, slams, or contact)
   if (player.hp <= 0 && currentGameState === GameState.PLAY) {
     handlePlayerDeath();
   }
+}
+
+function applyPlayerDamage(dmg, labelText) {
+  if (player.invulnTimer > 0 || player.hp <= 0) return;
+  player.invulnTimer = 0.45;
+  player.lastDamageTime = Date.now();
+  let remaining = dmg;
+  if (player.es > 0) {
+    const absorbed = Math.min(player.es, remaining);
+    player.es -= absorbed;
+    remaining -= absorbed;
+  }
+  if (remaining > 0) {
+    player.hp = Math.max(0, player.hp - remaining);
+  }
+  particleEffects.push({ x: player.x, y: player.y - 12, text: labelText, color: remaining > 0 ? "#dc2626" : "#38bdf8", age: 0, maxAge: 30 });
+  triggerPlayerHitEffect();
+  if (!gameMuted) playRipAudioFallback();
+  if (player.hp <= 0) handlePlayerDeath();
 }
 
 function applyDeathTax() {
@@ -4498,6 +5143,46 @@ function applyDeathTax() {
   return taxedDetails;
 }
 
+function renderDeathSubmissionForm() {
+  const loggedInUser = window.GuildCore ? GuildCore.auth.getLoggedInUser() : localStorage.getItem("loggedInUser");
+  const submissionForm = document.querySelector(".score-submission-form");
+  if (!submissionForm) return;
+  if (loggedInUser) {
+    submissionForm.innerHTML = `
+      <div id="leaderboardLoginPrompt" class="text-gold" style="font-size: 0.85rem; font-weight: bold; margin-bottom: 10px; text-transform: uppercase;">
+        🛡️ LOGGED IN AS: <span id="lblSubmitPlayerName" style="color: #ffd700;">${escapeHtml(loggedInUser)}</span>
+      </div>
+      <div class="input-group-row">
+        <input type="hidden" id="playerNameInput" value="${escapeHtml(loggedInUser)}">
+        <button class="gothic-btn border-gold" id="btnSubmitScore" style="width: 100%;">SUBMIT LOOT</button>
+      </div>
+      <div id="submitStatusMsg" class="status-msg"></div>
+    `;
+    const newSubmitBtn = document.getElementById("btnSubmitScore");
+    if (newSubmitBtn) newSubmitBtn.addEventListener("click", submitScoreToLeaderboard);
+  } else {
+    submissionForm.innerHTML = `
+      <div class="text-red" style="font-size: 0.85rem; font-weight: bold; margin-bottom: 10px;">
+        ⚠️ SIGN IN TO SUBMIT LOOT &amp; SAVE TO YOUR PROFILE!
+      </div>
+      <button onclick="if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});toggleLoginDrawer(true);document.getElementById('loginDrawer')?.scrollIntoView({behavior:'smooth'});" class="gothic-btn border-gold" style="width: 100%;">
+        👤 GUILDMATE LOGIN (NO RUN LOST)
+      </button>
+    `;
+  }
+}
+
+window.onGuildProfileAuthenticated = function () {
+  if (window.GLG_ARMORY_BRIDGE) {
+    window.GLG_ARMORY_BRIDGE.refreshActiveProfile().then(p => {
+      if (p && p.lifetimeStash) window.syncArmoryStashIntoGame(p.lifetimeStash);
+    });
+  }
+  if (currentGameState === GameState.GAMEOVER) {
+    renderDeathSubmissionForm();
+  }
+};
+
 function handlePlayerDeath() {
   currentGameState = GameState.GAMEOVER;
   
@@ -4514,31 +5199,23 @@ function handlePlayerDeath() {
     }
   }
 
-  // Stop all active loop music immediately safely
   try { bgMusic.pause(); } catch(e){}
   try { bossMusic.pause(); } catch(e){}
   try { if (typeof bankerMusic !== "undefined") bankerMusic.pause(); } catch(e){}
 
-  
-  // Choose random Dark Souls death messages
   const deathMessages = [
     "FUCK YOU, CREG",
     "STILL SANE, EXILE?",
     "YOU HAVE DIED TO A PILLAR!",
-    "CYCLONE RADIUS TOO SMALL!",
+    "CONQUERORS CLAIMED YOUR SOUL!",
     "HARDCORE CHALLENGE COMPLETED... NOT.",
-    "CHRIS WILSON HAS DELETED YOUR EXILE"
+    "SHADOW STEPPED INTO A SLAM!"
   ];
   
   const msgIdx = Math.floor(Math.random() * deathMessages.length);
-  // Default first run is always "FUCK YOU, CREG" unless they changed it!
-  const finalMsg = deathMessages[msgIdx];
-  document.getElementById("deathMessage").textContent = finalMsg;
-  
-  // Show death panel
+  document.getElementById("deathMessage").textContent = deathMessages[msgIdx];
   document.getElementById("deathScreen").classList.remove("hidden");
   
-  // Hide mobile touch virtual controls inside handlePlayerDeath
   const joystickContainer = document.getElementById("virtualJoystickContainer");
   const mobileActionButtons = document.getElementById("mobileActionButtons");
   if (joystickContainer) {
@@ -4550,40 +5227,8 @@ function handlePlayerDeath() {
     mobileActionButtons.classList.add("hidden");
   }
   
-  // Reset scoreboard forms based on active authenticated exile handle
-  const loggedInUser = localStorage.getItem("loggedInUser");
-  const submissionForm = document.querySelector(".score-submission-form");
-  if (submissionForm) {
-    if (loggedInUser) {
-      submissionForm.innerHTML = `
-        <div id="leaderboardLoginPrompt" class="text-gold" style="font-size: 0.85rem; font-weight: bold; margin-bottom: 10px; text-transform: uppercase;">
-          🛡️ LOGGED IN AS: <span id="lblSubmitPlayerName" style="color: #ffd700;">${loggedInUser}</span>
-        </div>
-        <div class="input-group-row">
-          <input type="hidden" id="playerNameInput" value="${loggedInUser}">
-          <button class="gothic-btn border-gold" id="btnSubmitScore" style="width: 100%;">SUBMIT LOOT</button>
-        </div>
-        <div id="submitStatusMsg" class="status-msg"></div>
-      `;
-      // Re-bind click event for dynamic submit score button
-      const newSubmitBtn = document.getElementById("btnSubmitScore");
-      if (newSubmitBtn) {
-        newSubmitBtn.addEventListener("click", submitScoreToLeaderboard);
-      }
-    } else {
-      submissionForm.innerHTML = `
-        <div class="text-red" style="font-size: 0.85rem; font-weight: bold; margin-bottom: 10px;">
-          ⚠️ YOU MUST BE LOGGED IN TO SUBMIT LOOT TO THE LEADERBOARD.
-        </div>
-        <button onclick="toggleLoginDrawer(true)" class="gothic-btn border-gold" style="width: 100%;">
-          👤 GUILDMATE LOGIN
-        </button>
-      `;
-    }
-  }
+  renderDeathSubmissionForm();
   gameScoreSubmitted = false;
-  
-  // Play You Died music/chime
   playDarkSoulsYouDiedAudio();
 }
 
@@ -4795,8 +5440,84 @@ function drawGamePlayScreen() {
     }
   }
 
+  // 1.8 Render Conqueror Shrines, Vaal Blood Runes, Dormant Traps & XP Soul Shards
+  shrines.forEach(s => {
+    const col = s.faction === "Karui" ? "#ef4444" : s.faction === "Ezomyte" ? "#fbbf24" : "#10b981";
+    const pulse = 1 + Math.sin(s.age * 0.1) * 0.12;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.radius * pulse, 0, Math.PI * 2);
+    ctx.fillStyle = `${col}22`;
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 2;
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = col;
+    ctx.font = "bold 9px Cinzel";
+    ctx.textAlign = "center";
+    ctx.fillText(`⛩️ ${s.faction.toUpperCase()} SHRINE`, s.x, s.y - s.radius - 6);
+    ctx.restore();
+  });
+
+  bloodRunes.forEach(r => {
+    const pct = 1 - Math.max(0, r.timer / r.maxTimer);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(220, 38, 38, ${0.12 + pct * 0.25})`;
+    ctx.strokeStyle = pct > 0.7 ? "#fca5a5" : "#ef4444";
+    ctx.lineWidth = 2;
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(r.x, r.y, r.radius * pct, 0, Math.PI * 2);
+    ctx.strokeStyle = "rgba(254, 202, 202, 0.75)";
+    ctx.stroke();
+    ctx.restore();
+  });
+
+  dormantTraps.forEach((t, idx) => {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(t.x, t.y, 10, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(20, 83, 45, 0.85)";
+    ctx.strokeStyle = "#4ade80";
+    ctx.lineWidth = 2;
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#bbf7d0";
+    ctx.font = "bold 8px Inter";
+    ctx.textAlign = "center";
+    ctx.fillText(`#${idx + 1}`, t.x, t.y + 3);
+    ctx.restore();
+  });
+
+  xpGems.forEach(g => g.draw());
+
   // 2. Render Ground loot items
   groundLoot.forEach(l => l.draw());
+
+  // 2.5 Render Spectral Shades (Shadow clones)
+  shades.forEach(sh => {
+    ctx.save();
+    ctx.globalAlpha = Math.min(0.65, sh.life);
+    const shImg = PlayerSprites.shadow;
+    if (shImg && shImg.complete && shImg.naturalWidth > 0) {
+      const fw = shImg.naturalWidth / 8;
+      const fh = shImg.naturalHeight / 7;
+      ctx.drawImage(shImg, 0, 5 * fh, fw, fh, sh.x - 42, sh.y - 40, 84, 84 * (fh / fw));
+    } else {
+      ctx.beginPath();
+      ctx.arc(sh.x, sh.y, 20, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(168, 85, 247, 0.55)";
+      ctx.fill();
+    }
+    ctx.fillStyle = "#e879f9";
+    ctx.font = "bold 8px Cinzel";
+    ctx.textAlign = "center";
+    ctx.fillText("SHADE", sh.x, sh.y - 36);
+    ctx.restore();
+  });
 
   // 3. Render enemies
   enemies.forEach(e => e.draw());
@@ -4804,6 +5525,30 @@ function drawGamePlayScreen() {
   // 4. Render projectiles
   projectiles.forEach(p => p.draw());
   enemyProjectiles.forEach(ep => ep.draw());
+
+  // 4.5 Render Blade Vortex orbiting daggers
+  if (player.skills.bladeVortex > 0) {
+    const bladeCount = Math.min(6, 1 + player.skills.bladeVortex);
+    const orbitR = 54 * player.aoeScale;
+    for (let b = 0; b < bladeCount; b++) {
+      const a = player.bladeVortexAngle + (b * Math.PI * 2) / bladeCount;
+      const bx = player.x + Math.cos(a) * orbitR;
+      const by = player.y + Math.sin(a) * orbitR;
+      ctx.save();
+      ctx.translate(bx, by);
+      ctx.rotate(a + Math.PI / 2);
+      ctx.fillStyle = "#e879f9";
+      ctx.shadowColor = "#c084fc";
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.moveTo(0, -9);
+      ctx.lineTo(4, 5);
+      ctx.lineTo(-4, 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
 
   // 5. Render Particle animations (dodge roll trails and wind leaves now render behind players!)
   drawParticles();
@@ -4896,150 +5641,174 @@ function drawGamePlayScreen() {
     ctx.restore();
   }
 
+  // 9. Compact On-Canvas Combat Status Strip (Weapon, Darkness/E-CD, Rampage, Waystone, Ale IIR)
+  ctx.save();
+  const eqWpn = window.GLG_ARMORY_BRIDGE ? window.GLG_ARMORY_BRIDGE.getEquippedWeapon() : null;
+  const specCd = player.class === "Shadow" ? player.shroudCooldown : player.class === "Witch" ? player.novaCooldown : player.spreadshotCooldown;
+  const specLast = player.class === "Shadow" ? player.lastShroudTime : player.class === "Witch" ? player.lastNovaTime : player.lastSpreadshotTime;
+  const specRem = Math.max(0, (specCd - (Date.now() - specLast)) / 1000);
+  const specLabel = player.class === "Shadow"
+    ? (player.stealthTimer > 0 ? `E: AMBUSH READY! (Darkness ${Math.floor(player.darkness)}/${player.maxDarkness})` : specRem > 0 ? `E Shroud: ${specRem.toFixed(1)}s` : `E Shroud: READY (Darkness ${Math.floor(player.darkness)})`)
+    : player.class === "Witch"
+      ? (specRem > 0 ? `E Bone Nova: ${specRem.toFixed(1)}s` : "E Bone Nova: READY")
+      : (specRem > 0 ? `E Spreadshot: ${specRem.toFixed(1)}s` : "E Spreadshot: READY");
+
+  const aleStacks = typeof window.getGuildAleStacks === "function" ? window.getGuildAleStacks() : 0;
+  ctx.fillStyle = "rgba(10, 8, 6, 0.72)";
+  ctx.strokeStyle = "rgba(212, 175, 55, 0.35)";
+  ctx.lineWidth = 1;
+  ctx.fillRect(16, canvas.height - 44, 690, 28);
+  ctx.strokeRect(16, canvas.height - 44, 690, 28);
+  ctx.fillStyle = "#fde68a";
+  ctx.font = "bold 11px Inter";
+  ctx.textAlign = "left";
+  ctx.fillText(
+    `⚔️ ${eqWpn ? eqWpn.name : "Starter"}  |  ${specLabel}  |  T${selectedWaystoneTier} Waystone${aleStacks > 0 ? `  |  🍺 +${aleStacks * 15}% IIR` : ""}${runStats.rampageKills >= 10 ? `  |  🔥 ${runStats.rampageKills} RAMPAGE` : ""}`,
+    26,
+    canvas.height - 26
+  );
+  ctx.restore();
+
   ctx.restore();
 }
 
 function drawPlayerCharacter() {
-  // Update facing direction dynamically based on movement or closest enemy if shooting
   if (Date.now() - player.lastShotTime < 150) {
-    let closestEnemy = null;
-    let closestDist = Infinity;
-    enemies.forEach(e => {
-      if (e.isDead || !e.active) return;
-      const dx = e.x - player.x;
-      const dy = e.y - player.y;
-      const dist = Math.sqrt(dx * dx + dy * dy);
-      if (dist < closestDist) {
-        closestDist = dist;
-        closestEnemy = e;
-      }
-    });
-    if (closestEnemy) {
-      player.facingRight = (closestEnemy.x > player.x);
+    const { enemy } = findNearestAliveEnemy(player.x, player.y);
+    if (aimMode === "cursor") {
+      player.facingRight = mousePos.x >= player.x;
+    } else if (enemy) {
+      player.facingRight = enemy.x > player.x;
     } else if (player.vx !== 0) {
-      player.facingRight = (player.vx > 0);
+      player.facingRight = player.vx > 0;
     }
   } else if (player.vx !== 0) {
-    player.facingRight = (player.vx > 0);
+    player.facingRight = player.vx > 0;
   }
 
   ctx.save();
-  
-  // Apply horizontal flip scale transform if facing left!
-  if (player.class === "Ranger" && !player.facingRight) {
+
+  if (player.stealthTimer > 0) {
+    ctx.globalAlpha = 0.52;
+  } else if (player.invulnTimer > 0 && Math.floor(Date.now() / 55) % 2 === 0) {
+    ctx.globalAlpha = 0.6;
+  }
+
+  // Apply horizontal flip for all sprite-backed classes when facing left!
+  if (!player.facingRight) {
     ctx.translate(player.x, player.y);
     ctx.scale(-1, 1);
     ctx.translate(-player.x, -player.y);
   }
-  
-  // Glowing freeze indicator if frozen
+
   if (player.frozen) {
     ctx.beginPath();
-    ctx.arc(player.x, player.y, player.radius + 4, 0, Math.PI*2);
+    ctx.arc(player.x, player.y, player.radius + 4, 0, Math.PI * 2);
     ctx.fillStyle = "rgba(6, 182, 212, 0.4)";
     ctx.strokeStyle = "#22d3ee";
     ctx.lineWidth = 1.5;
     ctx.fill();
     ctx.stroke();
   }
-  
-  const img = PlayerSprites.ranger;
-  if (player.class === "Ranger" && img && img.complete && img.naturalWidth > 0) {
+
+  if (player.stealthTimer > 0) {
+    ctx.beginPath();
+    ctx.arc(player.x, player.y, player.radius + 10, 0, Math.PI * 2);
+    ctx.strokeStyle = "rgba(192, 132, 252, 0.85)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  const spriteKey = player.class === "Shadow" ? "shadow" : player.class === "Witch" ? "witch" : "ranger";
+  const img = PlayerSprites[spriteKey];
+  if (img && img.complete && img.naturalWidth > 0) {
     const cols = 8;
     const rows = 7;
     const frameW = img.naturalWidth / cols;
     const frameH = img.naturalHeight / rows;
-    
-    // Row selection logic based on state, defaulting to last walked direction row to persist face direction
-    let activeRow = player.lastWalkRow !== undefined ? player.lastWalkRow : 0; 
-    
+
+    let activeRow = player.lastWalkRow !== undefined ? player.lastWalkRow : 0;
     if (player.hp <= 0) {
-      activeRow = 1; // Row 2: Death (index 1)
-    } 
-    else if (player.isRolling) {
-      activeRow = 6; // Row 7: Dodge Roll (index 6)
-    }
-    else if (Date.now() - player.lastShotTime < 150) {
-      activeRow = 5; // Row 6: Spreadshot (index 5)
-    } 
-    else if (Math.abs(player.vx) > 0.1 || Math.abs(player.vy) > 0.1) {
-      // Map to correct direction rows based on movement vector (down vs up vs sideways)
+      activeRow = 1;
+    } else if (player.isRolling) {
+      activeRow = 6;
+    } else if (Date.now() - player.lastShotTime < 150) {
+      activeRow = 5;
+    } else if (Math.abs(player.vx) > 0.1 || Math.abs(player.vy) > 0.1) {
       if (Math.abs(player.vy) > Math.abs(player.vx)) {
-        activeRow = player.vy > 0 ? 0 : 2; // Row 1: Walk Down (index 0) OR Row 3: Walk Up (index 2)
+        activeRow = player.vy > 0 ? 0 : 2;
         player.lastWalkRow = activeRow;
       } else {
-        activeRow = 4; // Row 5: Walk Sideways (index 4)
+        activeRow = 4;
         player.lastWalkRow = activeRow;
       }
     }
-    
-    // Column frame index select
+
     let activeCol = playerAnimFrame;
     if (player.hp <= 0) {
-      activeCol = 7; // Final dead pose (frame 7 of Row 2)
+      activeCol = 7;
     } else if (player.isRolling) {
-      // Sync frame column indices perfectly to physics progression ratio
       const ratio = (player.rollDuration - player.rollTimer) / player.rollDuration;
-      activeCol = Math.min(7, Math.floor(ratio * 8));
+      activeCol = Math.max(0, Math.min(7, Math.floor(ratio * 8)));
     } else if (Math.abs(player.vx) <= 0.1 && Math.abs(player.vy) <= 0.1 && Date.now() - player.lastShotTime >= 150) {
-      // Lock to standing still frame 0 when idle (not moving and not shooting)
       activeCol = 0;
     }
-    
+
     const srcX = activeCol * frameW;
     const srcY = activeRow * frameH;
-    
-    // Ambient circle dropshadow
+
     ctx.beginPath();
     ctx.ellipse(player.x, player.y + 27.5, 20, 7.5, 0, 0, Math.PI * 2);
     ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
     ctx.fill();
-    
-    // Render the high-resolution Ranger sprite frame
+
     const drawW = 95;
     const drawH = drawW * (frameH / frameW);
-    ctx.drawImage(
-      img,
-      srcX, srcY,
-      frameW, frameH,
-      player.x - drawW / 2, player.y - drawH / 2 - 5,
-      drawW, drawH
-    );
+    ctx.drawImage(img, srcX, srcY, frameW, frameH, player.x - drawW / 2, player.y - drawH / 2 - 5, drawW, drawH);
   } else {
-    // Elegant gothic vector circle fallback
     ctx.beginPath();
     ctx.arc(player.x, player.y, player.radius, 0, Math.PI * 2);
-    ctx.fillStyle = player.class === "Witch" ? "#581c87" : "#0f766e"; // purple Witch, cyan Ranger
+    ctx.fillStyle = player.class === "Shadow" ? "#3b0764" : player.class === "Witch" ? "#581c87" : "#0f766e";
     ctx.strokeStyle = "#ffd700";
     ctx.lineWidth = 2;
     ctx.fill();
     ctx.stroke();
-    
-    ctx.beginPath();
-    ctx.arc(player.x, player.y, 4, 0, Math.PI * 2);
-    ctx.fillStyle = "#fff";
-    ctx.fill();
   }
 
   ctx.restore();
 }
 
 function drawParticles() {
-  // Populate the offscreen distortion canvas with current gameplay graphics
-  if (!distortionCanvas) {
-    distortionCanvas = document.createElement("canvas");
-    distortionCtx = distortionCanvas.getContext("2d");
+  // Only pay the full-canvas blit cost when an active Slam Ring needs glass-lensing refraction!
+  const hasSlamRing = particleEffects.some(p => p.isSlamRing);
+  if (hasSlamRing) {
+    if (!distortionCanvas) {
+      distortionCanvas = document.createElement("canvas");
+      distortionCtx = distortionCanvas.getContext("2d");
+    }
+    if (distortionCanvas.width !== canvas.width || distortionCanvas.height !== canvas.height) {
+      distortionCanvas.width = canvas.width;
+      distortionCanvas.height = canvas.height;
+    }
+    distortionCtx.clearRect(0, 0, canvas.width, canvas.height);
+    distortionCtx.drawImage(canvas, 0, 0);
   }
-  if (distortionCanvas.width !== canvas.width || distortionCanvas.height !== canvas.height) {
-    distortionCanvas.width = canvas.width;
-    distortionCanvas.height = canvas.height;
-  }
-  distortionCtx.clearRect(0, 0, canvas.width, canvas.height);
-  distortionCtx.drawImage(canvas, 0, 0);
 
   ctx.save();
   
   particleEffects.forEach(p => {
+    if (p.isSlashArc) {
+      const pct = 1 - p.age / p.maxAge;
+      ctx.save();
+      ctx.strokeStyle = p.color || "#34d399";
+      ctx.globalAlpha = Math.max(0, pct);
+      ctx.lineWidth = 4.5 * pct;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.radius, p.angle - 0.85, p.angle + 0.85);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
     if (p.isBeam) {
       // Draw flashing laser beam line
       ctx.beginPath();
@@ -5165,7 +5934,8 @@ function drawHUD() {
       healthBar.style.boxShadow = "";
     }
   }
-  document.getElementById("gameHealthText").textContent = `HP: ${Math.ceil(player.hp)}/${player.maxHp}`;
+  const esSuffix = player.maxEs > 0 ? ` | ES: ${Math.ceil(player.es)}/${player.maxEs}` : "";
+  document.getElementById("gameHealthText").textContent = `HP: ${Math.ceil(player.hp)}/${player.maxHp}${esSuffix}`;
   
   document.getElementById("gameXpBar").style.width = `${xpPct}%`;
   document.getElementById("gameXpText").textContent = `XP: Level ${player.level} (${Math.floor(xpPct)}%)`;
@@ -5174,115 +5944,96 @@ function drawHUD() {
 function drawLevelUpScreen() {
   ctx.save();
   
-  // 1. Semi-transparent dark gold frosted overlay
   ctx.fillStyle = "rgba(10, 8, 5, 0.88)";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  
-  // 2. Inner glow border
   ctx.strokeStyle = "rgba(217, 119, 6, 0.35)";
   ctx.lineWidth = 4;
   ctx.strokeRect(10, 10, canvas.width - 20, canvas.height - 20);
   
-  // 3. Header title
-  ctx.fillStyle = "#ffd700";
+  const isAsc = player.level === 5 && !player.ascendancy;
+  ctx.fillStyle = isAsc ? "#e879f9" : "#ffd700";
   ctx.font = "bold 24px Cinzel";
   ctx.textAlign = "center";
-  ctx.fillText("CHOOSE YOUR REWARD EXILE", canvas.width / 2, 55);
+  ctx.fillText(isAsc ? "CHOOSE YOUR ASCENDANCY TRIAL" : "CHOOSE YOUR REWARD EXILE", canvas.width / 2, 55);
   
   ctx.fillStyle = "#cbd5e1";
-  ctx.font = "10px Inter";
-  ctx.fillText("Select a stat to level up. Or spend 10 Exalted Orbs for a double boost!", canvas.width / 2, 80);
+  ctx.font = "12px Inter";
+  ctx.fillText(isAsc ? "Permanent class specialization unlocked at Level 5!" : "Select a skill/support gem, spend 10 Exalted for a 2x Corrupted roll, or Reroll for 1 Chaos!", canvas.width / 2, 82);
   
-  // 4. Draw Cards
   const cardW = 240;
   const cardH = 340;
-  const y = 280;
+  const y = 260;
   const spacing = 50;
-  const startX = (1600 - (3 * cardW + 2 * spacing)) / 2;
+  const count = levelUpChoices.length;
+  const startX = (1600 - (count * cardW + (count - 1) * spacing)) / 2;
   
-  for (let i = 0; i < levelUpChoices.length; i++) {
+  for (let i = 0; i < count; i++) {
     const choice = levelUpChoices[i];
     const x = startX + i * (cardW + spacing);
-    
-    // Save coordinate anchors for click registration
-    choice.x = x;
-    choice.y = y;
-    choice.w = cardW;
-    choice.h = cardH;
+    choice.x = x; choice.y = y; choice.w = cardW; choice.h = cardH;
     
     const isHovered = (mousePos.x >= x && mousePos.x <= x + cardW && mousePos.y >= y && mousePos.y <= y + cardH);
-    
-    // Draw Card Background
     ctx.fillStyle = isHovered ? "rgba(45, 26, 8, 0.95)" : "rgba(21, 13, 4, 0.9)";
-    ctx.strokeStyle = isHovered ? "#fbbf24" : "#d97706";
+    ctx.strokeStyle = isAsc ? "#c084fc" : isHovered ? "#fbbf24" : "#d97706";
     ctx.lineWidth = isHovered ? 2.5 : 1.5;
-    
     ctx.fillRect(x, y, cardW, cardH);
     ctx.strokeRect(x, y, cardW, cardH);
     
-    // Card Icon / Title
     ctx.font = "40px Arial";
     ctx.fillText(choice.icon, x + cardW / 2, y + 60);
-    
     ctx.fillStyle = isHovered ? "#fff" : "#fbbf24";
-    ctx.font = "bold 18px Cinzel";
+    ctx.font = "bold 16px Cinzel";
     ctx.fillText(choice.title, x + cardW / 2, y + 115);
-    
     ctx.fillStyle = "#cbd5e1";
-    ctx.font = "13px Inter";
+    ctx.font = "12px Inter";
     ctx.fillText(choice.desc, x + cardW / 2, y + 150);
     
-    // 5. Draw Standard Option Button
-    const btnStdX = x + 20;
-    const btnStdY = y + 190;
-    const btnStdW = cardW - 40;
-    const btnStdH = 45;
-    
+    const btnStdX = x + 20, btnStdY = y + 190, btnStdW = cardW - 40, btnStdH = 45;
     const isHoveredStd = (mousePos.x >= btnStdX && mousePos.x <= btnStdX + btnStdW && mousePos.y >= btnStdY && mousePos.y <= btnStdY + btnStdH);
     ctx.fillStyle = isHoveredStd ? "rgba(16, 185, 129, 0.25)" : "rgba(0,0,0,0.5)";
     ctx.strokeStyle = isHoveredStd ? "#10b981" : "#059669";
-    ctx.lineWidth = 1.5;
     ctx.fillRect(btnStdX, btnStdY, btnStdW, btnStdH);
     ctx.strokeRect(btnStdX, btnStdY, btnStdW, btnStdH);
-    
     ctx.fillStyle = isHoveredStd ? "#34d399" : "#a7f3d0";
-    ctx.font = "bold 14px Cinzel";
-    ctx.fillText(`STANDARD: ${choice.standard}`, btnStdX + btnStdW / 2, btnStdY + 28);
+    ctx.font = "bold 13px Cinzel";
+    ctx.fillText(choice.standard, btnStdX + btnStdW / 2, btnStdY + 28);
     
-    // 6. Draw Exalted Option Button
-    const btnExX = x + 20;
-    const btnExY = y + 255;
-    const btnExW = cardW - 40;
-    const btnExH = 50;
-    
+    const btnExX = x + 20, btnExY = y + 255, btnExW = cardW - 40, btnExH = 50;
     const hasExalts = (playerStash.exalted >= 10);
     const isHoveredEx = (hasExalts && mousePos.x >= btnExX && mousePos.x <= btnExX + btnExW && mousePos.y >= btnExY && mousePos.y <= btnExY + btnExH);
-    
-    if (hasExalts) {
-      ctx.fillStyle = isHoveredEx ? "rgba(245, 158, 11, 0.35)" : "rgba(67, 20, 7, 0.65)";
-      ctx.strokeStyle = isHoveredEx ? "#fbbf24" : "#f97316";
-    } else {
-      ctx.fillStyle = "rgba(40, 40, 40, 0.4)";
-      ctx.strokeStyle = "#4b5563";
-    }
-    ctx.lineWidth = hasExalts && isHoveredEx ? 2 : 1.5;
+    ctx.fillStyle = hasExalts ? (isHoveredEx ? "rgba(245, 158, 11, 0.35)" : "rgba(67, 20, 7, 0.65)") : "rgba(40, 40, 40, 0.4)";
+    ctx.strokeStyle = hasExalts ? (isHoveredEx ? "#fbbf24" : "#f97316") : "#4b5563";
     ctx.fillRect(btnExX, btnExY, btnExW, btnExH);
     ctx.strokeRect(btnExX, btnExY, btnExW, btnExH);
-    
     if (hasExalts) {
       ctx.fillStyle = isHoveredEx ? "#fff" : "#fdba74";
-      ctx.font = "bold 14px Cinzel";
-      ctx.fillText(`EXALTED: ${choice.exalted}`, btnExX + btnExW / 2, btnExY + 22);
+      ctx.font = "bold 13px Cinzel";
+      ctx.fillText(choice.exalted, btnExX + btnExW / 2, btnExY + 22);
       ctx.fillStyle = "#fbbf24";
       ctx.font = "bold 11px Inter";
-      ctx.fillText("COSTS 10 👑 ORBS", btnExX + btnExW / 2, btnExY + 38);
+      ctx.fillText("COSTS 10 👑 EXALTED", btnExX + btnExW / 2, btnExY + 38);
     } else {
       ctx.fillStyle = "#6b7280";
-      ctx.font = "bold 14px Cinzel";
+      ctx.font = "bold 13px Cinzel";
       ctx.fillText("EXALTED LOCKED", btnExX + btnExW / 2, btnExY + 22);
       ctx.font = "11px Inter";
       ctx.fillText(`NEEDS 10 👑 (HAVE ${playerStash.exalted})`, btnExX + btnExW / 2, btnExY + 37);
     }
+  }
+
+  // Chaos Reroll button (1 Chaos Orb)
+  if (!isAsc) {
+    const rx = 680, ry = 635, rw = 240, rh = 44;
+    const canChaos = playerStash.chaos >= 1;
+    const hovChaos = canChaos && mousePos.x >= rx && mousePos.x <= rx + rw && mousePos.y >= ry && mousePos.y <= ry + rh;
+    ctx.fillStyle = canChaos ? (hovChaos ? "rgba(168, 85, 247, 0.35)" : "rgba(38, 18, 58, 0.75)") : "rgba(30, 30, 30, 0.45)";
+    ctx.strokeStyle = canChaos ? "#c084fc" : "#4b5563";
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(rx, ry, rw, rh);
+    ctx.strokeRect(rx, ry, rw, rh);
+    ctx.fillStyle = canChaos ? "#f3e8ff" : "#6b7280";
+    ctx.font = "bold 13px Cinzel";
+    ctx.fillText(`🌀 CHAOS REROLL (1c • HAVE ${playerStash.chaos})`, rx + rw / 2, ry + 27);
   }
   
   ctx.restore();
@@ -5314,67 +6065,43 @@ function drawPauseOverlay() {
 }
 
 function updateGame() {
-  // Update music crossfading volumes on every frame across all states
-  syncGameMusic();
+  const nowPerf = performance.now();
+  dtSeconds = Math.min(0.05, Math.max(0.004, (nowPerf - lastFrameTime) / 1000));
+  lastFrameTime = nowPerf;
+  dt60 = dtSeconds * 60;
 
+  syncGameMusic();
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
   if (currentGameState === GameState.SELECT) {
-    // Draw lobby
     ctx.fillStyle = "rgba(0,0,0,0.85)";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    
-    ctx.fillStyle = varColorText("--gold-hover", "#ffd700");
-    ctx.font = "bold 38px Cinzel";
-    ctx.textAlign = "center";
-    ctx.fillText("GLG GUILD ARCADE", canvas.width / 2, 300);
-    
-    ctx.fillStyle = "#cbd5e1";
-    ctx.font = "16px Inter";
-    ctx.fillText("Defeat spiders and freeze ghosts. Survive the giant slam monkey's pillar of doom!", canvas.width / 2, 360);
-    ctx.fillStyle = varColorText("--gold-faded", "#b8860b");
-    ctx.fillText("All collected currencies dynamically stack inside your Stash Tab. Score = Net Worth!", canvas.width / 2, 400);
-    
-    ctx.fillStyle = "#fff8d4";
-    ctx.font = "bold 20px Cinzel";
-    ctx.fillText("TAP OR PRESS WASD KEYS TO AWAKEN", canvas.width / 2, 550);
-  } 
-  else if (currentGameState === GameState.PLAY) {
+  } else if (currentGameState === GameState.PLAY) {
     if (gamePaused) {
-      // Freeze active updates but keep rendering background scenes and overlays
       drawGamePlayScreen();
       drawHUD();
       drawPauseOverlay();
     } else {
-      // Inputs & Combat triggers
       handleInput();
       executePlayerAutoShooting();
       handleEnemySpawning();
-      
-      // Physics and updates
       processGamePhysics();
-      
-      // Player Sprite Animation Tick
-      playerAnimTick++;
+
+      playerAnimTick += dt60;
       if (playerAnimTick >= 6) {
         playerAnimTick = 0;
         playerAnimFrame = (playerAnimFrame + 1) % 8;
       }
-      
-      // Draw scenes
+
       drawGamePlayScreen();
       drawHUD();
     }
-  } 
-  else if (currentGameState === GameState.LEVEL_UP) {
+  } else if (currentGameState === GameState.LEVEL_UP) {
     drawGamePlayScreen();
     drawHUD();
     drawLevelUpScreen();
-  }
-  else if (currentGameState === GameState.GAMEOVER) {
-    // Keep rendering background but frosted over
+  } else if (currentGameState === GameState.GAMEOVER) {
     drawGamePlayScreen();
-    
     ctx.fillStyle = "rgba(0,0,0,0.4)";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
   }
@@ -5421,13 +6148,30 @@ function resetGame() {
     breakdownEl.innerHTML = "";
   }
 
-  // Clear entities
+  // Clear entities & new 1.0 queues
   projectiles = [];
   enemyProjectiles = [];
   enemies = [];
   groundLoot = [];
+  xpGems = [];
+  shades = [];
+  dormantTraps = [];
+  trapDetonateQueue = [];
+  shrines = [];
+  bloodRunes = [];
+  delayedSlams = [];
   particleEffects = [];
   activeApeBoss = null;
+
+  runStats = {
+    kills: 0,
+    bossesSlain: 0,
+    cregsRobbed: 0,
+    maxAleStacks: 0,
+    rampageKills: 0,
+    rampageTimer: 0,
+    ascendancy: null
+  };
   
   // Wave state
   wave = 1;
@@ -5450,27 +6194,45 @@ function resetGame() {
   };
   updateStashTabUI();
 
-  // Reset player animation variables
   playerAnimFrame = 0;
   playerAnimTick = 0;
   lastPlayerDirectionRow = 0;
 
-  // Reset player coordinates and stats
   player.x = canvas.width / 2;
-  player.y = canvas.height / 2;
+  player.y = 600;
   player.vx = 0;
   player.vy = 0;
   player.level = 1;
   player.xp = 0;
-  player.maxXp = 35; // balanced starting XP limit
-  player.radius = 30;
+  player.maxXp = 28;
+  player.radius = 22;
+  player.ascendancy = null;
+  player.invulnTimer = 0;
+  player.stealthTimer = 0;
+  player.darkness = 0;
+  player.maxDarkness = 30;
+  player.maxShades = 1;
+  player.lastShroudTime = 0;
+  player.lastNovaTime = 0;
+  player.lastSpreadshotTime = 0;
+  player.pickupRadius = 135;
+  player.skills = {
+    bladeVortex: 0,
+    lightningConduit: 0,
+    frostNova: 0,
+    trapChain: 0,
+    heraldOfPlague: 0,
+    vampiricLeech: 0
+  };
   player.frozen = false;
   player.freezeTimer = 0;
   player.slowStacks = 0;
   player.slowTimer = 0;
   player.poisonRemaining = 0;
   
-  if (player.class === "Witch") {
+  if (player.class === "Shadow") {
+    setShadowClass();
+  } else if (player.class === "Witch") {
     setWitchClass();
   } else {
     setRangerClass();
@@ -5518,25 +6280,20 @@ function resetGame() {
 
 function playDodgeRollAudioFeedback() {
   try {
-    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
-    
+    initGameAudio();
+    if (!gameAudioCtx || gameMuted) return;
+    const osc = gameAudioCtx.createOscillator();
+    const gain = gameAudioCtx.createGain();
     osc.type = "triangle";
-    osc.frequency.setValueAtTime(140, audioCtx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(750, audioCtx.currentTime + 0.14);
-    
-    gain.gain.setValueAtTime(0.18, audioCtx.currentTime);
-    gain.gain.linearRampToValueAtTime(0.001, audioCtx.currentTime + 0.14);
-    
+    osc.frequency.setValueAtTime(140, gameAudioCtx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(750, gameAudioCtx.currentTime + 0.14);
+    gain.gain.setValueAtTime(0.18, gameAudioCtx.currentTime);
+    gain.gain.linearRampToValueAtTime(0.001, gameAudioCtx.currentTime + 0.14);
     osc.connect(gain);
-    gain.connect(audioCtx.destination);
-    
+    gain.connect(gameAudioCtx.destination);
     osc.start();
-    osc.stop(audioCtx.currentTime + 0.16);
-  } catch (err) {
-    // blocked
-  }
+    osc.stop(gameAudioCtx.currentTime + 0.16);
+  } catch (err) {}
 }
 
 function triggerPlayerDodgeRoll() {
@@ -5545,120 +6302,176 @@ function triggerPlayerDodgeRoll() {
   const now = Date.now();
   if (now - player.lastRollTime < player.rollCooldown) return;
   
-  // Determine direction based on current movement keys
   let rollDx = 0;
   let rollDy = 0;
-  
   if (keys.w || keys.ArrowUp) rollDy = -1;
   if (keys.s || keys.ArrowDown) rollDy = 1;
   if (keys.a || keys.ArrowLeft) rollDx = -1;
   if (keys.d || keys.ArrowRight) rollDx = 1;
-  
-  // If player is standing still, roll in their last direction
   if (rollDx === 0 && rollDy === 0) {
-    if (lastPlayerDirectionRow === 1) rollDy = -1;     // Up
-    else if (lastPlayerDirectionRow === 2) rollDx = -1;  // Left
-    else if (lastPlayerDirectionRow === 3) rollDx = 1;   // Right
-    else rollDy = 1;                                    // Down
+    if (lastPlayerDirectionRow === 1) rollDy = -1;
+    else if (lastPlayerDirectionRow === 2) rollDx = -1;
+    else if (lastPlayerDirectionRow === 3) rollDx = 1;
+    else rollDy = 1;
   }
   
   const len = Math.sqrt(rollDx * rollDx + rollDy * rollDy);
-  const vx = (rollDx / len) * player.speed * player.rollSpeedMultiplier;
-  const vy = (rollDy / len) * player.speed * player.rollSpeedMultiplier;
-  
   player.isRolling = true;
   player.rollTimer = player.rollDuration;
-  player.rollVx = vx;
-  player.rollVy = vy;
+  player.rollVx = (rollDx / len) * player.speed * player.rollSpeedMultiplier;
+  player.rollVy = (rollDy / len) * player.speed * player.rollSpeedMultiplier;
   player.lastRollTime = now;
+
+  // Shadow Step drops a Gas Caltrop Trap
+  if (player.class === "Shadow") {
+    dormantTraps.push({
+      x: player.x,
+      y: player.y,
+      radius: 72,
+      dmgMult: 1.5,
+      color: "rgba(52, 211, 153, 0.85)",
+      armDelay: 0.25,
+      autoTrigger: true
+    });
+  }
   
-  // Create an initial trail burst
   for (let i = 0; i < 3; i++) {
     particleEffects.push({
       x: player.x + (Math.random() * 8 - 4),
       y: player.y + (Math.random() * 8 - 4),
       isTrail: true,
-      color: player.class === "Ranger" ? "rgba(15, 118, 110, 0.45)" : "rgba(88, 28, 135, 0.45)",
+      color: player.class === "Shadow" ? "rgba(168, 85, 247, 0.45)" : player.class === "Ranger" ? "rgba(15, 118, 110, 0.45)" : "rgba(88, 28, 135, 0.45)",
       age: 0,
       maxAge: 14
     });
   }
   
-  if (!gameMuted) {
-    playDodgeRollAudioFeedback();
-  }
+  if (!gameMuted) playDodgeRollAudioFeedback();
 }
 
-// Trigger Ranger's active Spreadshot ability (E Key, 1.5s Cooldown)
-function triggerPlayerSpreadshot() {
-  if (currentGameState !== GameState.PLAY || player.frozen || player.hp <= 0 || player.class !== "Ranger") return;
-  
+function triggerSequentialTrapCascade() {
+  if (dormantTraps.length === 0) return;
+  const toDetonate = dormantTraps.filter(t => !t.autoTrigger);
+  dormantTraps = dormantTraps.filter(t => t.autoTrigger);
+  toDetonate.forEach((trap, idx) => {
+    trapDetonateQueue.push({ delay: idx * 0.18, trap });
+  });
+}
+
+function triggerShadowShroudOrAmbush() {
   const now = Date.now();
-  if (now - player.lastSpreadshotTime < player.spreadshotCooldown) return;
-  
-  // Find target angle based on closest active enemy
-  let angle = 0;
-  let closestEnemy = null;
-  let closestDist = Infinity;
-  enemies.forEach(e => {
-    if (e.isDead || !e.active) return;
-    const dx = e.x - player.x;
-    const dy = e.y - player.y;
-    const dist = Math.sqrt(dx * dx + dy * dy);
-    if (dist < closestDist) {
-      closestDist = dist;
-      closestEnemy = e;
+  // Second press during Stealth -> AMBUSH STRIKE!
+  if (player.stealthTimer > 0) {
+    player.stealthTimer = 0;
+    const { enemy } = findNearestAliveEnemy(player.x, player.y);
+    const darknessMult = 1 + player.darkness * 0.04;
+    const ambushDmg = Math.round(player.damage * 2.6 * darknessMult);
+    player.darkness = 0;
+
+    if (enemy) {
+      const ang = Math.atan2(enemy.y - player.y, enemy.x - player.x);
+      player.x = Math.max(player.radius, Math.min(canvas.width - player.radius, enemy.x - Math.cos(ang) * 28));
+      player.y = Math.max(380, Math.min(canvas.height - player.radius, enemy.y - Math.sin(ang) * 28));
+      player.invulnTimer = 0.5;
+      const critRoll = rollDamageWithCrit(ambushDmg, true);
+      applyDamageToEnemy(enemy, critRoll.amount, { isCrit: true, appliesPoison: true });
+      particleEffects.push({ isSlashArc: true, x: enemy.x, y: enemy.y, angle: ang, radius: 75, color: "#e879f9", age: 0, maxAge: 14 });
     }
-  });
-  
-  if (closestEnemy) {
-    angle = Math.atan2(closestEnemy.y - player.y, closestEnemy.x - player.x);
-  } else {
-    angle = Math.atan2(player.vy, player.vx);
-    if (player.vx === 0 && player.vy === 0) angle = -Math.PI/2; // shoots up if still
+    particleEffects.push({ x: player.x, y: player.y - 22, text: "🗡️ AMBUSH STRIKE!", color: "#e879f9", age: 0, maxAge: 45 });
+    triggerSequentialTrapCascade();
+    if (!gameMuted) playSynthSpreadshotSound();
+    return;
   }
-  
-  player.lastSpreadshotTime = now;
-  player.lastShotTime = now; // sync animation visual triggers
-  
-  const speed = 7.0;
-  const numArrows = 8;
-  
-  // Fire 8 arrows in a wide spread fan!
-  for (let i = 0; i < numArrows; i++) {
-    const ang = angle - 0.7 + (i / (numArrows - 1)) * 1.4;
-    const vx = Math.cos(ang) * speed;
-    const vy = Math.sin(ang) * speed;
-    projectiles.push(new GameProjectile(player.x, player.y, vx, vy, "#38bdf8", player.damage * 1.25, false));
+
+  if (now - player.lastShroudTime < player.shroudCooldown * player.cdrMult) return;
+  player.lastShroudTime = now;
+  player.stealthTimer = 2.4;
+  player.darkness = Math.min(player.maxDarkness, player.darkness + 12);
+
+  // Spawn Spectral Shade(s)
+  if (shades.length < player.maxShades) {
+    shades.push({ x: player.x, y: player.y, life: 4.5, fireTimer: 0.2 });
   }
-  
-  // Visual ability splash text particle above player
-  particleEffects.push({
-    x: player.x,
-    y: player.y - 18,
-    text: "🏹 SPREADSHOT!",
-    color: "#f59e0b",
-    age: 0,
-    maxAge: 40
-  });
-  
-  // Fancy ability sparkles
-  for (let i = 0; i < 6; i++) {
-    particleEffects.push({
-      x: player.x + (Math.random() * 16 - 8),
-      y: player.y + (Math.random() * 16 - 8),
-      isTrail: true,
-      color: "rgba(245, 158, 11, 0.42)",
-      age: 0,
-      maxAge: 16
+  // Lay Dormant Traps in sequence
+  const trapCount = 2 + (player.extraTraps || 0);
+  for (let i = 0; i < trapCount; i++) {
+    dormantTraps.push({
+      x: player.x + (i - (trapCount - 1) / 2) * 34,
+      y: player.y + (Math.random() * 18 - 9),
+      radius: 90,
+      dmgMult: 2.3,
+      forceCrit: true,
+      color: "rgba(192, 132, 252, 0.9)",
+      armDelay: 0,
+      autoTrigger: false
     });
   }
-  
-  if (!gameMuted) {
-    try {
-      playSynthSpreadshotSound();
-    } catch(err){}
+  particleEffects.push({ x: player.x, y: player.y - 20, text: "🌑 SHROUD ACTIVE! PRESS E TO AMBUSH!", color: "#c084fc", age: 0, maxAge: 55 });
+  if (!gameMuted) playSynthSpreadshotSound();
+}
+
+function triggerWitchBoneNova() {
+  const now = Date.now();
+  if (now - player.lastNovaTime < player.novaCooldown * player.cdrMult) return;
+  player.lastNovaTime = now;
+  player.lastShotTime = now;
+
+  const bolts = 10 + (player.extraProjectiles || 0) * 2;
+  for (let i = 0; i < bolts; i++) {
+    const ang = (i / bolts) * Math.PI * 2;
+    const dmgRoll = rollDamageWithCrit(player.damage * 1.45);
+    projectiles.push(
+      new GameProjectile(player.x, player.y, Math.cos(ang) * 5.2, Math.sin(ang) * 5.2, "#c084fc", dmgRoll.amount, true, {
+        isCrit: dmgRoll.isCrit,
+        appliesDespair: true,
+        chainCount: 1 + (player.extraChain || 0)
+      })
+    );
   }
+  particleEffects.push({ x: player.x, y: player.y - 20, text: "💀 BONE-CHAOS NOVA!", color: "#e879f9", age: 0, maxAge: 45 });
+  if (!gameMuted) playSynthSpreadshotSound();
+}
+
+// Unified E-Key Signature Class Skill Dispatcher
+function triggerPlayerSpreadshot() {
+  if (currentGameState !== GameState.PLAY || player.frozen || player.hp <= 0) return;
+
+  if (player.class === "Shadow") {
+    triggerShadowShroudOrAmbush();
+    return;
+  }
+  if (player.class === "Witch") {
+    triggerWitchBoneNova();
+    return;
+  }
+
+  // Ranger Spreadshot
+  const now = Date.now();
+  if (now - player.lastSpreadshotTime < player.spreadshotCooldown * player.cdrMult) return;
+
+  const { angle, hasTarget } = getAimAngle(player.x, player.y);
+  let shotAngle = hasTarget ? angle : Math.atan2(player.vy, player.vx);
+  if (!hasTarget && player.vx === 0 && player.vy === 0) shotAngle = -Math.PI / 2;
+
+  player.lastSpreadshotTime = now;
+  player.lastShotTime = now;
+
+  const speed = 7.4;
+  const numArrows = 8 + (player.extraProjectiles || 0);
+  for (let i = 0; i < numArrows; i++) {
+    const ang = shotAngle - 0.7 + (i / (numArrows - 1)) * 1.4;
+    const dmgRoll = rollDamageWithCrit(player.damage * 1.3);
+    projectiles.push(
+      new GameProjectile(player.x, player.y, Math.cos(ang) * speed, Math.sin(ang) * speed, "#38bdf8", dmgRoll.amount, false, {
+        isCrit: dmgRoll.isCrit,
+        appliesPoison: player.ascendancy === "Pathfinder",
+        pierceCount: 3 + (player.extraPierce || 0)
+      })
+    );
+  }
+
+  particleEffects.push({ x: player.x, y: player.y - 18, text: "🏹 SPREADSHOT!", color: "#f59e0b", age: 0, maxAge: 40 });
+  if (!gameMuted) try { playSynthSpreadshotSound(); } catch (_) {}
 }
 
 // Bind keyboard
@@ -5704,13 +6517,18 @@ window.addEventListener("keydown", (e) => {
     toggleItemLabels();
     return;
   }
+
+  if (e.key === "Tab" && currentGameState === GameState.PLAY) {
+    e.preventDefault();
+    aimMode = aimMode === "auto" ? "cursor" : "auto";
+    const aimBtn = document.getElementById("btnToggleAimMode");
+    if (aimBtn) aimBtn.textContent = aimMode === "auto" ? "🎯 AIM: AUTO" : "🎯 AIM: CURSOR";
+    return;
+  }
   
   if (["w", "a", "s", "d", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
     keys[e.key] = true;
-    e.preventDefault();
-    if (currentGameState === GameState.SELECT) {
-      resetGame();
-    }
+    if (currentGameState === GameState.PLAY) e.preventDefault();
   }
 });
 
@@ -6050,26 +6868,45 @@ function initVirtualJoystick() {
 // ==========================================================================
 
 function initGameEngine() {
-  // Load background and header sign animation state preference
   loadAnimationsPreference();
   
-  // 1. Selector bindings
+  // 1. Selector bindings (Shadow 1.0, Ranger, Witch + Waystones)
+  const btnShadow = document.getElementById("btnSelectShadow");
   const btnWitch = document.getElementById("btnSelectWitch");
   const btnRanger = document.getElementById("btnSelectRanger");
   
-  if (btnWitch) {
-    btnWitch.addEventListener("click", () => {
-      if (currentGameState === GameState.SELECT) {
-        setWitchClass();
-      }
+  if (btnShadow) {
+    btnShadow.addEventListener("click", () => {
+      if (currentGameState === GameState.SELECT) setShadowClass();
     });
   }
-  
+  if (btnWitch) {
+    btnWitch.addEventListener("click", () => {
+      if (currentGameState === GameState.SELECT) setWitchClass();
+    });
+  }
   if (btnRanger) {
     btnRanger.addEventListener("click", () => {
-      if (currentGameState === GameState.SELECT) {
-        setRangerClass();
-      }
+      if (currentGameState === GameState.SELECT) setRangerClass();
+    });
+  }
+  setShadowClass(); // Highlight brand-new 1.0 Shadow class by default!
+
+  const waystoneBtns = document.querySelectorAll("#waystoneSelectorBar .waystone-pill");
+  waystoneBtns.forEach(btn => {
+    btn.addEventListener("click", () => {
+      waystoneBtns.forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      selectedWaystoneTier = Math.max(1, Math.min(5, parseInt(btn.getAttribute("data-tier") || "1", 10)));
+    });
+  });
+
+  const btnAimMode = document.getElementById("btnToggleAimMode");
+  if (btnAimMode) {
+    btnAimMode.addEventListener("click", (e) => {
+      e.stopPropagation();
+      aimMode = aimMode === "auto" ? "cursor" : "auto";
+      btnAimMode.textContent = aimMode === "auto" ? "🎯 AIM: AUTO" : "🎯 AIM: CURSOR";
     });
   }
   
@@ -6287,28 +7124,23 @@ function initGameEngine() {
     });
   }
 
-  // 9. Dual-mode Leaderboard Tabs Bindings
+  // 9. 4-Mode Leaderboard Tabs Bindings
   const tabTopRuns = document.getElementById("btnTabTopRuns");
   const tabTotalGrind = document.getElementById("btnTabTotalGrind");
+  const tabShadowRuns = document.getElementById("btnTabShadowRuns");
+  const tabGuildHonors = document.getElementById("btnTabGuildHonors");
+  const allLboardTabs = [tabTopRuns, tabTotalGrind, tabShadowRuns, tabGuildHonors];
 
-  if (tabTopRuns) {
-    tabTopRuns.addEventListener("click", (e) => {
-      e.stopPropagation();
-      currentLeaderboardTab = "topRuns";
-      tabTopRuns.classList.add("active-tab");
-      if (tabTotalGrind) tabTotalGrind.classList.remove("active-tab");
-      renderActiveLeaderboard();
-    });
+  function activateLeaderboardTab(mode, activeBtn) {
+    currentLeaderboardTab = mode;
+    allLboardTabs.forEach(b => b && b.classList.toggle("active-tab", b === activeBtn));
+    renderActiveLeaderboard();
   }
-  if (tabTotalGrind) {
-    tabTotalGrind.addEventListener("click", (e) => {
-      e.stopPropagation();
-      currentLeaderboardTab = "totalGrind";
-      tabTotalGrind.classList.add("active-tab");
-      if (tabTopRuns) tabTopRuns.classList.remove("active-tab");
-      renderActiveLeaderboard();
-    });
-  }
+
+  if (tabTopRuns) tabTopRuns.addEventListener("click", (e) => { e.stopPropagation(); activateLeaderboardTab("topRuns", tabTopRuns); });
+  if (tabTotalGrind) tabTotalGrind.addEventListener("click", (e) => { e.stopPropagation(); activateLeaderboardTab("totalGrind", tabTotalGrind); });
+  if (tabShadowRuns) tabShadowRuns.addEventListener("click", (e) => { e.stopPropagation(); activateLeaderboardTab("shadowRuns", tabShadowRuns); });
+  if (tabGuildHonors) tabGuildHonors.addEventListener("click", (e) => { e.stopPropagation(); activateLeaderboardTab("guildHonors", tabGuildHonors); });
 
   // 10. Mobile Touch Virtual Joystick Initialization
   initVirtualJoystick();
@@ -6330,8 +7162,10 @@ function initGameEngine() {
   // Fetch high scores from server
   loadDreamloLeaderboard();
   
-  // Start keybind canvas looping animations
-  animateKeybindPreviews();
+  // Start keybind canvas looping animations only if canvases exist
+  if (document.getElementById("kbMoveCanvas")) {
+    animateKeybindPreviews();
+  }
   
   // Initialize simulated server stock economy and pop-out financial charts
   initMarketTrendsControls();
@@ -6350,7 +7184,7 @@ function initGameEngine() {
     headhunter: { name: "Headhunter Leather Belt", char: "💀", base: 9200, trend: [9500, 9300, 9150, 8900, 9200, 9100, 9410], curPrice: 9410 }
   };
 
-  const ACTIVE_LEAGUE_NAME = "Standard"; // Can be easily updated to new PoE 2 league names tomorrow!
+  const ACTIVE_LEAGUE_NAME = "Conquerors%20of%20Wraeclast";
   let apiFetchActive = false;
 
   let activeTrendItemId = "mirror";
@@ -6377,8 +7211,9 @@ function initGameEngine() {
         throw new Error("Invalid pricing payload structure returned");
       }
       
-      // 3. Map currency prices to leagueEconomy structure
+      // 3. Map currency prices to leagueEconomy structure safely
       const mapCurrency = (key, name) => {
+        if (!leagueEconomy[key]) return;
         const row = curData.lines.find(l => l.currencyTypeName === name);
         if (row && row.chaosEquivalent) {
           const val = row.chaosEquivalent;

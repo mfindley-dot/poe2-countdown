@@ -13,7 +13,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Cinzel:wght@500;700;800&family=Outfit:wght@300;400;600;700;800&family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
   
   <!-- Styling -->
-  <link rel="stylesheet" href="style.css?v=3.2">
+  <link rel="stylesheet" href="style.css?v=4.0">
   <style>
     body {
       background-color: #0c0a09;
@@ -233,6 +233,8 @@
       </div>
     </header>
 
+    <div id="guildHeaderRibbonMount"></div>
+
     <!-- Passcode Gate Shield -->
     <div id="adminAuthShield" class="admin-card" style="text-align: center; max-width: 500px; margin: 50px auto;">
       <h3 class="text-gold" style="font-family: 'Cinzel', serif; letter-spacing: 1px; font-size: 1.2rem; margin-top: 0; margin-bottom: 15px;">
@@ -260,7 +262,7 @@
           🔑 CENTRAL GEMINI API KEY CONFIGURATION (WITH BILLING ATTACHED)
         </div>
         <p style="font-size: 0.75rem; color: #cbd5e1; margin-bottom: 12px; line-height: 1.4;">
-          Provide your billing-enabled Gemini API Key. This key is securely saved inside your private Supabase storage row and retrieved in real-time by exiles to render custom portraits in their browser!
+          The hosted backend reads <code>GEMINI_API_KEY</code> directly from server environment variables. You may also store an optional encrypted override key inside the guild vault below.
         </p>
         <div style="display: flex; gap: 15px; flex-wrap: wrap; align-items: flex-end;">
           <div class="admin-form-group" style="flex: 1; min-width: 250px; margin-bottom: 0;">
@@ -418,7 +420,7 @@
             
             <div class="admin-form-group" style="flex: 1; min-width: 150px; margin-bottom: 0;">
               <label>Assign Passcode</label>
-              <input type="password" id="newExilePasscode" class="admin-input" placeholder="e.g. pet33" maxlength="15">
+              <input type="password" id="newExilePasscode" class="admin-input" placeholder="e.g. exile99" maxlength="15">
             </div>
             
             <button onclick="registerNewExile()" class="gothic-btn" style="border-color: #ffd700; color: #ffd700; font-weight: bold; font-size: 0.85rem; height: 36px; padding: 0 20px; cursor: pointer;">
@@ -443,8 +445,9 @@
 
   </div>
 
+  <script src="guild-core.js?v=4.0"></script>
   <script>
-    const SUPABASE_URL = "https://qqljadcpxsubawmzkecl.supabase.co";
+    const SUPABASE_URL = "https://ofa-online.onrender.com/api/glg-vault";
     const SUPABASE_ANON_KEY = "sb_publishable_T8G6w3OtwXRG_cXd_-h9YQ_s8U9iDnx";
     const GUILD_WRITE_KEY = "BCU5C-reDUecvjLm4tV6QkGVvTGbX-Uyuyz5Xtpml5A";
 
@@ -482,9 +485,14 @@
     }
 
     const ADMIN_PASSCODE_HASHES = [
-      "01dcef73763a5e49774bff772269f818be1ceb86600b486668ac7a659b06463a", // crg88 (Creg)
-      "1bc844f5e006387edaf2de438063666b0c21c72dfd4636666d6db2b64cd6bf9b"  // rad75 (Radiocommander)
+      "01dcef73763a5e49774bff772269f818be1ceb86600b486668ac7a659b06463a",
+      "1bc844f5e006387edaf2de438063666b0c21c72dfd4636666d6db2b64cd6bf9b"
     ];
+    document.addEventListener("DOMContentLoaded", () => {
+      if (window.GuildCore?.auth?.renderGuildHeaderRibbon) {
+        window.GuildCore.auth.renderGuildHeaderRibbon("guildHeaderRibbonMount", "admin");
+      }
+    });
 
     let guildAdminConfigs = {};
     let activeExile = "creg";
@@ -540,22 +548,28 @@
 
     // 3. Retrieve DB configs
     async function loadGeminiApiKey() {
+      const status = document.getElementById("apiKeyStatus");
       try {
-        const response = await fetch(`${SUPABASE_URL}/rest/v1/poe2_guild_vault?name=eq.__GEMINI_API_KEY__&select=*`, {
+        const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/check_gemini_configured`, {
+          method: "POST",
           headers: {
             "apikey": SUPABASE_ANON_KEY,
-            "Authorization": `Bearer ${SUPABASE_ANON_KEY}`
-          }
+            "Authorization": `Bearer ${SUPABASE_ANON_KEY}`,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({})
         });
         if (response.ok) {
-          const rows = await response.json();
-          if (rows && rows.length > 0 && rows[0].data && rows[0].data.api_key) {
-            document.getElementById("adminGeminiKey").value = rows[0].data.api_key;
-            localStorage.setItem("geminiKey", rows[0].data.api_key);
+          const resData = await response.json();
+          if (resData && (resData === true || resData.configured)) {
+            if (status) {
+              status.style.color = "#2ecc71";
+              status.textContent = "✅ Server GEMINI_API_KEY is active (optional override below).";
+            }
           }
         }
       } catch(e) {
-        console.warn("Failed to load Gemini key:", e);
+        console.warn("Failed to check server Gemini key status:", e);
       }
     }
 

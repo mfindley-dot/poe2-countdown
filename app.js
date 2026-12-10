@@ -9,43 +9,49 @@
 
 const MILESTONES = [
   {
+    id: "release-10",
+    name: 'Path of Exile 2: 1.0 "Conquerors of Wraeclast"',
+    // Friday, December 11, 2026 at 11:00 AM PST (UTC-8 = 19:00 UTC)
+    targetDate: new Date("2026-12-11T19:00:00Z"),
+    description: "Official Path of Exile 2 1.0 Full Release! Acts 5 & 6, Shadow & Duelist classes, Daggers, Swords, Traps, and Conqueror Faction Sieges!"
+  },
+  {
     id: "patch-050",
-    name: 'Patch 0.5.0 "Return of the Ancients"',
-    // May 29, 2026, 1:00 PM PDT / 8:00 PM UTC
+    name: 'Archive: Patch 0.5.0 "Return of the Ancients"',
     targetDate: new Date("2026-05-29T20:00:00Z"),
-    description: "The Final Major Early Access Update before the full 1.0 Release! Complete endgame rework and campaign finalization."
+    description: "Major Early Access endgame rework prior to the full 1.0 release."
   },
   {
     id: "league-1",
-    name: 'PoE 2 League 1 "Wrath of the Karui"',
-    // September 18, 2026, 1:00 PM PDT / 8:00 PM UTC (Scuttlebutt Date)
+    name: 'Archive: EA League "Wrath of the Karui"',
     targetDate: new Date("2026-09-18T20:00:00Z"),
-    description: "Unofficial League 1 launch window. Brace your builds and loot filters for the first official league cycle in PoE 2!"
-  },
-  {
-    id: "release-10",
-    name: 'Path of Exile 2 Full 1.0 Release',
-    // December 11, 2026, 1:00 PM PDT / 8:00 PM UTC (Target Year End Release)
-    targetDate: new Date("2026-12-11T20:00:00Z"),
-    description: "The grand official launch of Path of Exile 2! The golden gates of Wraeclast swing wide open forever."
+    description: "Pre-1.0 seasonal transition milestone."
   }
 ];
 
 // Funny state messages depending on time remaining
 const STATUS_MESSAGES = [
-  "Chris Wilson is personally balancing the drop rates...",
-  "Synthesizing maximum loot filter dopamine...",
-  "Cyclone AOE is shrinking in real-time...",
-  "Applying 47 layers of defense to our servers...",
-  "Consulting the economy experts in the trade channel...",
-  "Still sane, exiles?",
-  "Calculating build pathing to survive the campaign...",
+  "Conquerors of Wraeclast servers warming up for Acts 5 & 6...",
+  "Shadow players practicing Stealth without triggering Creg's tax radar...",
+  "Queueing 47 layers of Dormant Traps outside the Oriath gates...",
+  "Commanders currently running maps while you stare at this countdown...",
+  "Negotiating Karui, Ezomyte, and Maraketh faction tariffs...",
+  "Still sane, exiles? 1.0 full release is nearly here!",
+  "Sharpening Cinquedea daggers and polishing Dualstring Bows...",
   "The Mirror of Kalandra awaits... theoretically.",
-  "Preparing coffee pots for 72-hour league launch streams..."
+  "Preparing coffee pots for 72-hour 1.0 launch streams..."
 ];
 
 let activeMilestoneId = "";
 let countdownInterval = null;
+let visitorGeoState = {
+  timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+  city: "",
+  countryCode: "",
+  tzAbbr: "",
+  source: "browser",
+  showOfficialPst: false
+};
 
 // Core Dopamine clicker currencies list and active cycle index
 const dopamineCurrencies = [
@@ -79,18 +85,97 @@ function initializeMilestone() {
 
 function updateMilestoneInfo() {
   const select = document.getElementById("milestoneSelect");
-  const targetId = select.value;
-  const milestone = MILESTONES.find(m => m.id === targetId);
+  const targetId = select ? select.value : "release-10";
+  const milestone = MILESTONES.find(m => m.id === targetId) || MILESTONES[0];
   
   if (milestone) {
-    document.getElementById("milestoneName").textContent = milestone.name;
+    activeMilestoneId = milestone.id;
+    const nameEl = document.getElementById("milestoneName");
+    if (nameEl) nameEl.textContent = milestone.name;
     
     // Clear and restart timer
     if (countdownInterval) clearInterval(countdownInterval);
     runCountdown(milestone.targetDate);
+    renderLocalLaunchBadge(milestone);
     
     // Periodically change the funny status message
     updateStatusMessage();
+  }
+}
+
+function renderLocalLaunchBadge(milestoneOptional) {
+  const milestone = milestoneOptional || MILESTONES.find(m => m.id === activeMilestoneId) || MILESTONES[0];
+  const badge = document.getElementById("localLaunchBadge");
+  const meta = document.getElementById("visitorLocationMeta");
+  const toggleBtn = document.getElementById("btnToggleTimeZone");
+  if (!milestone || !badge || !meta) return;
+
+  const targetTz = visitorGeoState.showOfficialPst ? "America/Los_Angeles" : visitorGeoState.timezone;
+  let formatted = "";
+  try {
+    formatted = new Intl.DateTimeFormat(undefined, {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      timeZone: targetTz,
+      timeZoneName: "short"
+    }).format(milestone.targetDate);
+  } catch (_) {
+    formatted = milestone.targetDate.toUTCString();
+  }
+
+  if (visitorGeoState.showOfficialPst) {
+    badge.textContent = `OFFICIAL LAUNCH: ${formatted.toUpperCase()} (PST)`;
+    if (toggleBtn) toggleBtn.textContent = "SHOW LOCAL";
+  } else {
+    badge.textContent = `LAUNCHES IN YOUR TIME: ${formatted.toUpperCase()}`;
+    if (toggleBtn) toggleBtn.textContent = "SHOW PST";
+  }
+
+  const locLabel = visitorGeoState.city
+    ? `${visitorGeoState.city}${visitorGeoState.countryCode ? ", " + visitorGeoState.countryCode : ""}`
+    : visitorGeoState.timezone;
+  const sourceLabel = visitorGeoState.source === "ip" ? "📍 IP Detected" : "🕒 Local Clock";
+  meta.textContent = `${sourceLabel}: ${locLabel} (${visitorGeoState.timezone}) • Official: Fri Dec 11, 11:00 AM PST`;
+}
+
+async function initVisitorGeoTimezone() {
+  renderLocalLaunchBadge();
+
+  const tryFetchJson = async (url) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3200);
+    try {
+      const res = await fetch(url, { signal: controller.signal });
+      if (!res.ok) return null;
+      return await res.json();
+    } catch (_) {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  let data = await tryFetchJson("https://ipwho.is/");
+  if (data && data.success !== false && data.timezone && data.timezone.id) {
+    visitorGeoState.timezone = data.timezone.id;
+    visitorGeoState.city = data.city || data.region || "";
+    visitorGeoState.countryCode = data.country_code || "";
+    visitorGeoState.tzAbbr = data.timezone.abbr || "";
+    visitorGeoState.source = "ip";
+    renderLocalLaunchBadge();
+    return;
+  }
+
+  data = await tryFetchJson("https://ipapi.co/json/");
+  if (data && !data.error && data.timezone) {
+    visitorGeoState.timezone = data.timezone;
+    visitorGeoState.city = data.city || data.region || "";
+    visitorGeoState.countryCode = data.country_code || "";
+    visitorGeoState.source = "ip";
+    renderLocalLaunchBadge();
   }
 }
 
@@ -130,10 +215,20 @@ function updateClock(diff) {
   document.getElementById("displayDays").textContent = `${days}d`;
   document.getElementById("displayHours").textContent = `${pad(hours)}h`;
   document.getElementById("displayMinutes").textContent = `${pad(minutes)}m`;
-  document.getElementById("displaySeconds").textContent = `${pad(seconds)}s`;
+  const secEl = document.getElementById("displaySeconds");
+  if (secEl) {
+    secEl.textContent = `${pad(seconds)}s`;
+    secEl.classList.remove("pulse-tick");
+    void secEl.offsetWidth;
+    secEl.classList.add("pulse-tick");
+  }
   
   document.getElementById("hoursSubtext").textContent = `${days} Days Left`;
   document.getElementById("secsSubtext").textContent = `${seconds} Seconds Left`;
+  
+  if (typeof window.notifyPortalSecondTick === "function") {
+    window.notifyPortalSecondTick(diff);
+  }
   
   // Dynamically slosh Life and Mana fluid based on percentage of completion
   // For aesthetics: Life globe ticks with Hours, Mana globe ticks with Minutes
@@ -173,9 +268,12 @@ function handleMilestonePassed() {
   
   document.getElementById("timeStatusMessage").textContent = "🛡️ THE GATES OF WRAECLAST HAVE OPENED! HYPE DISCHARGED! 🛡️";
   
-  // Trigger massive currency explosion!
+  // Trigger massive currency explosion & portal supernova!
   playMirrorSound();
   triggerMirrorExplosion();
+  if (typeof window.triggerPortalShockwave === "function") {
+    window.triggerPortalShockwave(2.4);
+  }
   
   // Auto rollover: Wait 15 seconds, then check if there is a next milestone to auto-transition to
   setTimeout(() => {
@@ -649,28 +747,18 @@ animateParticles();
 // ==========================================================================
 
 const MOCK_PATCH_NOTES = [
-  "Reduced Cyclone radius by another 15% to foster melee class humbleness and character-building suffering.",
-  "Divine Orb drops now play a custom sound file of Chris Wilson chuckling gently.",
-  "Added new 'Excel Spreadsheet Integration' support layer. PoE 2 can now be played entirely within a Microsoft Excel workbook.",
-  "Streamer RIP statistics are now displayed as a giant burning monument in the main town square.",
+  "Conquerors of Wraeclast 1.0: Shadow enters Stealth with zero movement penalty. Guildmates in voice chat still ask 'wait where are you?'",
+  "Added sequential Trap chains: throwing Gas Trap followed by Fire Trap now detonates in exact throw order, just like your IRL sleep schedule.",
+  "Offline Commanders can now run maps while you sleep. They still refuse to pick up Scrolls of Wisdom.",
+  "Over 120 new weapon bases added in 1.0, including 20 Daggers, 20 Traps, and 40 Swords. Stash tab anxiety increased by 340%.",
+  "Creg the Guild Banker has filed a formal complaint with the Karui, Ezomyte, and Maraketh factions regarding Barcade tax evasion.",
+  "Forgemarks and Bloodvials now drop from Conquerors sieges. Accidentally bricking your best sword remains a rite of passage.",
+  "Shadow's Spectral Shades now mimic your Ambush attacks, doubling both your burst DPS and the number of people blaming lag.",
+  "Acts 5 and 6 officially complete the campaign! New players still spend 4 hours admiring their hideout decorations.",
+  "Duelist Swords now feature dynamic stance swapping. Witch players still prefer standing still and flooding the screen with Spark.",
   "The drop rate of Mirror of Kalandra has been increased from 0.00001% to 0.000011%. Enjoy the abundance, exiles.",
-  "To maintain trade balance, item drops are now encrypted in ancient Sumerian cuneiform and require manual decryption before trade.",
-  "Witch minions now occasionally Unionize, requesting higher health insurance, longer screen-time, and active hazard pay.",
-  "Introduced a new league mechanic: 'Tax Audits'. Defeat the Inland Revenue monsters to retain your hard-earned Exalted Orbs.",
-  "Quin69's characters now receive a passive -25% DPS debuff titled 'Coping Mechanism'.",
-  "Reworked gold system: Stashing gold now generates fractional interest rates dependent on the current Federal Reserve index.",
-  "Chaos Orbs now randomly change the language of your user interface to standard pirate slang.",
-  "Wrangling with Path of Building is now officially a playable endgame map boss called 'The Builder of Paths'.",
-  "Added new item: 'Scroll of Regretful Buying'. Instantly refunds any skin purchase that doesn't make you look like a god.",
-  "Melee classes are now equipped with a standard in-game tissue box for continuous tear management.",
-  "Fusing links now has a pity timer. At 4,000 Fusing Orbs, Chris Wilson will send you a sympathetic postcard.",
-  "Ranger's dodge rate has been re-evaluated. If you fail a dodge, your computer screen will physically flicker to scold you.",
-  "Characters who die in Hardcore mode are now automatically registered as organs donors in Wraeclast standard hospitals.",
-  "Path of Exile 2 now requires a three-factor authentication process using a physical, glowing golden relic shipped to your home.",
-  "Loot filter sound volumes now scale with item rarity. Mirror drops will physically blast your speakers and alert local law enforcement.",
-  "Added a new Ascendancy class: 'The Trading Bot'. Specializes in sitting in the hideout doing absolutely nothing but making wealth.",
-  "Due to climate change in Wraeclast, ice-based spells now cause sea levels in Act 1 to rise by 2.4 inches.",
-  "Trade site CAPTCHAs now ask you to identify which spell paths require a PhD in mathematics to successfully operate."
+  "Wrangling with Path of Building-PoE2 is now officially recognized as an endgame pinnacle boss.",
+  "Introduced a new Guild Vault rule: clicking the Divine Orb 500 times before launch mathematically guarantees a Mirror drop (citation needed)."
 ];
 
 function rollNewPatchNote() {
@@ -686,7 +774,7 @@ function rollNewPatchNote() {
     
     noteBox.innerHTML = `
       <div class="patch-note-card">
-        <span class="patch-note-version">PATCH 0.5.0 HYPE PREDICTION:</span>
+        <span class="patch-note-version">PATCH 1.0 "CONQUERORS OF WRAECLAST":</span>
         <p class="patch-note-text">"${selectedNote}"</p>
       </div>
     `;
@@ -719,6 +807,13 @@ function incrementClicks() {
   const display = document.getElementById("clickCountDisplay");
   if (display) {
     display.textContent = currentClicks;
+  }
+  if (window.GuildCore && GuildCore.auth.getLoggedInUser() && currentClicks % 5 === 0) {
+    const handle = GuildCore.auth.getLoggedInUser().toLowerCase();
+    GuildCore.profiles.saveProfile(handle, (p) => {
+      p.dopamineClicks = Math.max(p.dopamineClicks || 0, currentClicks);
+      return p;
+    }).catch(() => {});
   }
 }
 
@@ -864,9 +959,21 @@ function showWebhookStatus(text, className) {
 
 document.addEventListener("DOMContentLoaded", () => {
   
-  // 1. Setup Active countdowns & Select changes
+  // 1. Setup Active countdowns, IP Local Timezone, & 1.0 Portal Astrolabe Animation
   initializeMilestone();
-  document.getElementById("milestoneSelect").addEventListener("change", updateMilestoneInfo);
+  initVisitorGeoTimezone();
+  initCountdownPortalAnimation();
+
+  const milestoneSelectEl = document.getElementById("milestoneSelect");
+  if (milestoneSelectEl) milestoneSelectEl.addEventListener("change", updateMilestoneInfo);
+
+  const tzToggleBtn = document.getElementById("btnToggleTimeZone");
+  if (tzToggleBtn) {
+    tzToggleBtn.addEventListener("click", () => {
+      visitorGeoState.showOfficialPst = !visitorGeoState.showOfficialPst;
+      renderLocalLaunchBadge();
+    });
+  }
   
   // 2. Click Divine Orb Clicker Dopamine Injector
   const clickerBtn = document.getElementById("divineClickerButton");
@@ -907,8 +1014,11 @@ document.addEventListener("DOMContentLoaded", () => {
         try { playRipSound(); } catch (err) { playDivineSound(); }
       }
       
-      // Physics Currency Rain
+      // Physics Currency Rain & Conqueror Astrolabe Shockwave
       triggerClickExplosion(e);
+      if (typeof window.triggerPortalShockwave === "function") {
+        window.triggerPortalShockwave(1.1);
+      }
       
       // Roll a mock patch note
       rollNewPatchNote();
@@ -1169,10 +1279,13 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
   
+  window.getGuildAleStacks = () => blurStacks;
+
   function playSynthAleGlugChime() {
     try {
-      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-      const ctx = new AudioContextClass();
+      initAudio();
+      const ctx = audioCtx;
+      if (!ctx) return;
       const now = ctx.currentTime;
       
       // 1. Dynamic pop bubble-glug sound!
@@ -1221,8 +1334,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function playSynthCatCelestialChime() {
     try {
-      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-      const ctx = new AudioContextClass();
+      initAudio();
+      const ctx = audioCtx;
+      if (!ctx) return;
       const now = ctx.currentTime;
       
       // Celestial swell (space cat sweep)
@@ -1314,3 +1428,166 @@ document.addEventListener("DOMContentLoaded", () => {
   initSteinAleChallenge();
   initSunprismCatFeature();
 });
+
+// ==========================================================================
+// 7. CONQUERORS OF WRAECLAST 1.0 ASTROLABE & PORTAL ANIMATION ENGINE
+// ==========================================================================
+function initCountdownPortalAnimation() {
+  const portalCanvas = document.getElementById("countdownPortalCanvas");
+  if (!portalCanvas) return;
+  const pCtx = portalCanvas.getContext("2d");
+
+  let portalPaused = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let remainingMsCache = 48 * 3600 * 1000;
+  let shockwaves = [];
+  let embers = [];
+
+  function resizePortalCanvas() {
+    const rect = portalCanvas.getBoundingClientRect();
+    portalCanvas.width = Math.max(400, Math.floor(rect.width || 1100));
+    portalCanvas.height = Math.max(300, Math.floor(rect.height || 520));
+  }
+  window.addEventListener("resize", resizePortalCanvas);
+  resizePortalCanvas();
+
+  for (let i = 0; i < 42; i++) {
+    embers.push({
+      angle: Math.random() * Math.PI * 2,
+      radius: 90 + Math.random() * 240,
+      speed: (0.002 + Math.random() * 0.006) * (Math.random() < 0.5 ? 1 : -1),
+      size: 1.2 + Math.random() * 2.4,
+      hue: Math.random() < 0.35 ? "rgba(192,132,252," : Math.random() < 0.7 ? "rgba(251,191,36," : "rgba(16,185,129,",
+      alpha: 0.25 + Math.random() * 0.55
+    });
+  }
+
+  window.triggerPortalShockwave = (strength = 1.0) => {
+    shockwaves.push({
+      radius: 78,
+      maxRadius: 270 * Math.min(1.6, strength),
+      alpha: 0.75,
+      color: strength > 1.5 ? "#c084fc" : "#fbbf24",
+      lineWidth: 2.5 * Math.min(1.8, strength)
+    });
+  };
+
+  window.notifyPortalSecondTick = (diffMs) => {
+    remainingMsCache = Math.max(0, diffMs || 0);
+    if (!portalPaused && shockwaves.length < 4) {
+      shockwaves.push({
+        radius: 82,
+        maxRadius: 215,
+        alpha: 0.32,
+        color: remainingMsCache < 3600000 ? "#f43f5e" : "#d4af37",
+        lineWidth: 1.3
+      });
+    }
+  };
+
+  const animToggleBtn = document.getElementById("btnFloatingAnimToggle");
+  if (animToggleBtn) {
+    animToggleBtn.addEventListener("click", () => {
+      portalPaused = !portalPaused;
+    });
+  }
+
+  let tick = 0;
+  function renderPortalFrame() {
+    requestAnimationFrame(renderPortalFrame);
+    if (portalPaused) return;
+    tick += 0.016;
+
+    const w = portalCanvas.width;
+    const h = portalCanvas.height;
+    const cx = w / 2;
+    const cy = h * 0.36;
+    pCtx.clearRect(0, 0, w, h);
+
+    // Proximity glow intensity (14-day ramp)
+    const fourteenDays = 14 * 24 * 60 * 60 * 1000;
+    const urgency = Math.max(0.15, Math.min(1.0, 1 - remainingMsCache / fourteenDays));
+
+    // Soft Conqueror Portal Halo
+    const halo = pCtx.createRadialGradient(cx, cy, 45, cx, cy, 265);
+    halo.addColorStop(0, `rgba(168, 85, 247, ${0.12 + urgency * 0.14})`);
+    halo.addColorStop(0.55, `rgba(212, 175, 55, ${0.08 + urgency * 0.08})`);
+    halo.addColorStop(1, "rgba(0, 0, 0, 0)");
+    pCtx.fillStyle = halo;
+    pCtx.beginPath();
+    pCtx.arc(cx, cy, 265, 0, Math.PI * 2);
+    pCtx.fill();
+
+    // 3 Counter-Rotating Conqueror Astrolabe Rings
+    const rings = [
+      { r: 158, speed: 0.14, color: "rgba(251, 191, 36, 0.36)", dash: [18, 10], notches: 12 },
+      { r: 196, speed: -0.09, color: "rgba(192, 132, 252, 0.30)", dash: [8, 14], notches: 24 },
+      { r: 234, speed: 0.05, color: "rgba(239, 68, 68, 0.22)", dash: [28, 16], notches: 8 }
+    ];
+
+    rings.forEach((ring, idx) => {
+      pCtx.save();
+      pCtx.translate(cx, cy);
+      pCtx.rotate(tick * ring.speed * (1 + urgency * 0.5));
+      pCtx.strokeStyle = ring.color;
+      pCtx.lineWidth = idx === 0 ? 1.8 : 1.2;
+      pCtx.setLineDash(ring.dash);
+      pCtx.beginPath();
+      pCtx.arc(0, 0, ring.r, 0, Math.PI * 2);
+      pCtx.stroke();
+
+      pCtx.setLineDash([]);
+      for (let i = 0; i < ring.notches; i++) {
+        const a = (i / ring.notches) * Math.PI * 2;
+        pCtx.beginPath();
+        pCtx.moveTo(Math.cos(a) * (ring.r - 5), Math.sin(a) * (ring.r - 5));
+        pCtx.lineTo(Math.cos(a) * (ring.r + 5), Math.sin(a) * (ring.r + 5));
+        pCtx.stroke();
+      }
+      pCtx.restore();
+    });
+
+    // Faction Arcs (Karui Crimson, Ezomyte Gold, Maraketh Emerald)
+    const factionColors = ["#ef4444", "#fbbf24", "#10b981"];
+    for (let f = 0; f < 3; f++) {
+      const startA = tick * 0.18 + (f * Math.PI * 2) / 3;
+      pCtx.save();
+      pCtx.strokeStyle = factionColors[f];
+      pCtx.globalAlpha = 0.28 + urgency * 0.25;
+      pCtx.lineWidth = 2.5;
+      pCtx.beginPath();
+      pCtx.arc(cx, cy, 142, startA, startA + 0.72);
+      pCtx.stroke();
+      pCtx.restore();
+    }
+
+    // Orbiting Forge Embers & Shadow Wisps
+    embers.forEach((em) => {
+      em.angle += em.speed * (1 + urgency * 0.6);
+      const ex = cx + Math.cos(em.angle) * em.radius;
+      const ey = cy + Math.sin(em.angle) * (em.radius * 0.68);
+      pCtx.fillStyle = `${em.hue}${em.alpha})`;
+      pCtx.beginPath();
+      pCtx.arc(ex, ey, em.size, 0, Math.PI * 2);
+      pCtx.fill();
+    });
+
+    // Per-second & Click Shockwave Rings
+    for (let i = shockwaves.length - 1; i >= 0; i--) {
+      const sw = shockwaves[i];
+      sw.radius += 2.6;
+      sw.alpha *= 0.94;
+      pCtx.save();
+      pCtx.strokeStyle = sw.color;
+      pCtx.globalAlpha = Math.max(0, sw.alpha);
+      pCtx.lineWidth = sw.lineWidth;
+      pCtx.beginPath();
+      pCtx.arc(cx, cy, sw.radius, 0, Math.PI * 2);
+      pCtx.stroke();
+      pCtx.restore();
+      if (sw.radius >= sw.maxRadius || sw.alpha <= 0.02) {
+        shockwaves.splice(i, 1);
+      }
+    }
+  }
+  requestAnimationFrame(renderPortalFrame);
+}

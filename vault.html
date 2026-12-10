@@ -12,7 +12,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;800&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
   
   <!-- Load standard styles -->
-  <link rel="stylesheet" href="style.css?v=3.2">
+  <link rel="stylesheet" href="style.css?v=4.0">
   
   <style>
     body {
@@ -1180,6 +1180,8 @@
       </div>
     </header>
 
+    <div id="guildHeaderRibbonMount"></div>
+
     <!-- Collapsible Gothic Login Drawer -->
     <div id="loginDrawer" class="vault-stash-wrapper" style="display: none; max-width: 1200px; margin: 0 auto 20px auto; padding: 15px; border-color: #ffd700; box-sizing: border-box; background: rgba(12, 10, 9, 0.98); box-shadow: 0 10px 20px rgba(0,0,0,0.8); position: relative; z-index: 20;">
       <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px dashed rgba(197,168,128,0.25); padding-bottom: 8px; margin-bottom: 12px;">
@@ -1493,9 +1495,10 @@
     </main>
   </div>
 
+  <script src="guild-core.js?v=4.0"></script>
   <script>
     // Serverless Supabase API Config
-    const SUPABASE_URL = "https://qqljadcpxsubawmzkecl.supabase.co";
+    const SUPABASE_URL = "https://ofa-online.onrender.com/api/glg-vault";
     const SUPABASE_ANON_KEY = "sb_publishable_T8G6w3OtwXRG_cXd_-h9YQ_s8U9iDnx";
     const GUILD_WRITE_KEY = "BCU5C-reDUecvjLm4tV6QkGVvTGbX-Uyuyz5Xtpml5A"; // Secure culling sync key
     
@@ -1547,7 +1550,10 @@
       iron_rune: { name: "Iron Rune", worth: 0.5, url: "https://poe2db.tw/image/Art/2DItems/Currency/RuneIron.png" },
       gold_rune: { name: "Gold Rune", worth: 2.0, url: "https://poe2db.tw/image/Art/2DItems/Currency/RuneGold.png" },
       stone_rune: { name: "Stone Rune", worth: 1.0, url: "https://poe2db.tw/image/Art/2DItems/Currency/RuneStone.png" },
-      uncut_gem: { name: "Uncut Skill Gem", worth: 5.0, url: "https://poe2db.tw/image/Art/2DItems/Gems/SupportGem.png" }
+      uncut_gem: { name: "Uncut Skill Gem", worth: 5.0, url: "https://poe2db.tw/image/Art/2DItems/Gems/SupportGem.png" },
+      forgemark: { name: "Conqueror Forgemark", worth: 18.0, url: "assets/images/currency/item_regal.png" },
+      bloodvial: { name: "Vaal Blood Vial", worth: 12.0, url: "assets/images/currency/item_vaal.png" },
+      crimson_iron: { name: "Crimson Iron Ingot", worth: 4.5, url: "assets/images/currency/item_exalted.png" }
     };
     
     // Clusters definition for the cubby box grouping
@@ -1565,8 +1571,8 @@
         keys: ["chaos", "exalted", "divine", "mirror"]
       },
       {
-        title: "⚡ ALDUR SMITHING & RUNES",
-        keys: ["verisium", "runic_alloy", "aldurs_legacy", "iron_rune", "gold_rune", "stone_rune", "uncut_gem"]
+        title: "⚔️ CONQUEROR 1.0 & RUNES",
+        keys: ["forgemark", "bloodvial", "crimson_iron", "verisium", "runic_alloy", "iron_rune", "gold_rune", "stone_rune", "uncut_gem"]
       }
     ];
 
@@ -2356,7 +2362,7 @@
       
       viewport.innerHTML = `
         <div style="font-family: 'Outfit', sans-serif; font-weight: bold; color: #ffd700; border-bottom: 1px dashed rgba(197,168,128,0.25); padding-bottom: 6px; margin-bottom: 12px; font-size: 0.9rem;">
-          ⚡ RUNES OF ALDUR SPECIALTY STASH
+          ⚡ CONQUERORS 1.0 RUNES &amp; FORGEMARK STASH
         </div>
         <div class="runes-tab-layout">
           <!-- Clickable sub-tabs for Tiers 1-5 -->
@@ -3063,7 +3069,7 @@
       const deleteBtn = document.getElementById("btnDeleteStashItem");
       
       if (deletePanel && deleteBtn) {
-        if (loggedInUser && (isOwner || loggedInUser.toLowerCase() === "mike" || loggedInUser.toLowerCase() === "creg")) {
+        if (loggedInUser && (isOwner || loggedInUser.toLowerCase() === "radiocommander" || loggedInUser.toLowerCase() === "creg" || loggedInUser.toLowerCase() === "mike")) {
           deletePanel.style.display = "block";
           deleteBtn.onclick = async () => {
             if (confirm(`Are you sure you want to delete ${item.name} from the database?`)) {
@@ -3324,14 +3330,14 @@
     let PROFILES_LIST = ["baoRunner", "Chaz", "Creg", "HuneyButta", "pseudofro", "Radiocommander", "Smooth", "Petejohn"];
 
     const DEFAULT_PASSCODE_HASHES = {
-      "baorunner": "f00bf0465d1fede533b97579707f2557931fcf992d37eacbec7f034edd50c2ec", // bao79
-      "chaz": "ddb17e5b8507c3a861fe23bfc9a38a3ac6462cf0ed331f2cc2ae8b8e587683de", // chz42
-      "creg": "01dcef73763a5e49774bff772269f818be1ceb86600b486668ac7a659b06463a", // crg88
-      "huneybutta": "b042927dd1b6249c78655880ab617219dcb971b5176fabdac61c626614340a42", // hny13
-      "pseudofro": "394d29b7998e3510c930746d15e2a61d5cb87a08f0fb59ad94d0b8212fae0d80", // psd64
-      "radiocommander": "1bc844f5e006387edaf2de438063666b0c21c72dfd4636666d6db2b64cd6bf9b", // rad75
-      "smooth": "9741cb6124b4184fa4d7c24400a9d35079bdc3ea98c59590af05b15f1da3cd62", // smh27
-      "petejohn": "61cd970e71bf78349a0c6a501a3d7944a70a7ac4c2f8f3b639efc7c9bd60511d" // pet33
+      "baorunner": "f00bf0465d1fede533b97579707f2557931fcf992d37eacbec7f034edd50c2ec",
+      "chaz": "ddb17e5b8507c3a861fe23bfc9a38a3ac6462cf0ed331f2cc2ae8b8e587683de",
+      "creg": "01dcef73763a5e49774bff772269f818be1ceb86600b486668ac7a659b06463a",
+      "huneybutta": "b042927dd1b6249c78655880ab617219dcb971b5176fabdac61c626614340a42",
+      "pseudofro": "394d29b7998e3510c930746d15e2a61d5cb87a08f0fb59ad94d0b8212fae0d80",
+      "radiocommander": "1bc844f5e006387edaf2de438063666b0c21c72dfd4636666d6db2b64cd6bf9b",
+      "smooth": "9741cb6124b4184fa4d7c24400a9d35079bdc3ea98c59590af05b15f1da3cd62",
+      "petejohn": "61cd970e71bf78349a0c6a501a3d7944a70a7ac4c2f8f3b639efc7c9bd60511d"
     };
 
     let userPasscodeHashes = { ...DEFAULT_PASSCODE_HASHES };
@@ -3400,7 +3406,10 @@
         if (form) form.style.display = "flex";
         if (state) state.style.display = "none";
         if (loginBtn) loginBtn.textContent = "👤 GUILDMATE LOGIN";
-        document.getElementById("loginPasscode").value = "";
+        if (document.getElementById("loginPasscode")) document.getElementById("loginPasscode").value = "";
+      }
+      if (window.GuildCore?.auth?.renderGuildHeaderRibbon) {
+        window.GuildCore.auth.renderGuildHeaderRibbon("guildHeaderRibbonMount", "vault");
       }
     }
 
@@ -5091,7 +5100,7 @@
       resultsBox.innerHTML = `
         <div style="font-family: 'Outfit', sans-serif; text-align: center; padding: 15px; color: #ffd700;">
           <span style="display: inline-block; width: 12px; height: 12px; border: 2px solid #ffd700; border-top-color: transparent; border-radius: 50%; animation: spin 1s linear infinite; margin-right: 8px;"></span>
-          🔮 Gemini AI is theorycrafting your Patch 0.5 Endgame Audits...
+          🔮 Gemini AI is theorycrafting your 1.0 Conquerors of Wraeclast Endgame Audit...
         </div>
       `;
       
@@ -5107,10 +5116,10 @@
         };
         
         const resJson = await callSecureGeminiEdgeFunction(
-          `Run a deep theorycrafting audit on my equipped character gear vs. my target Path of Building details under Patch 0.5 Runes of Aldur League:\n\n${JSON.stringify(promptContext)}`,
+          `Run a deep theorycrafting audit on my equipped character gear vs. my target Path of Building details under Patch 1.0 Conquerors of Wraeclast:\n\n${JSON.stringify(promptContext)}`,
           `You are an expert Path of Exile 2 Theorycrafter and Build Auditor.
-PATCH CONTEXT: Path of Exile 2 (Patch 0.5 - Runes of Aldur League).
-INSTRUCTION: Evaluate the player's equipped items against their pasted Path of Building target stats. Identify deficiencies, gear mismatch rating, and recommend prioritized gear replacements. Focus on core PoE2 fundamentals: 75% elemental resistance caps, attribute requirements for high-level skill gems, evasion/armour scaling, and rune socketing (Iron, Gold, and Stone runes). Bias advice strictly toward recent Patch 0.5 mechanics (verisium upgrades, runic alloys, gold rune buffs). Reject deprecated or nerfed legacy modifiers from earlier versions. Return a structured JSON response.`,
+PATCH CONTEXT: Path of Exile 2 (Patch 1.0 - Conquerors of Wraeclast).
+INSTRUCTION: Evaluate the player's equipped items against their pasted Path of Building target stats. Identify deficiencies, gear mismatch rating, and recommend prioritized gear replacements. Focus on core PoE2 1.0 fundamentals: 75% elemental resistance caps, attribute requirements for high-level skill gems (including Shadow Daggers/Traps & Duelist Swords), evasion/armour/deflection scaling, and rune/Forgemark socketing. Return a structured JSON response.`,
           {
             responseMimeType: "application/json",
             responseSchema: {
@@ -5134,7 +5143,8 @@ INSTRUCTION: Evaluate the player's equipped items against their pasted Path of B
               },
               required: ["upgrade_priorities", "defensive_analysis", "runic_alloy_suggestions", "pob_alignment_rating", "theorycrafting_notes"]
             }
-          }
+          },
+          "gemini-3.5-flash-lite"
         );
         
         const audit = JSON.parse(resJson.candidates[0].content.parts[0].text);
@@ -5586,12 +5596,12 @@ Context:
 - Format: "[Silly Title Description]" (e.g. "Grand Duke of Dork").
 - Respond with ONLY the title itself, no quotes, no extra words.`;
 
-        const resJson = await callSecureGeminiEdgeFunction(prompt, undefined, { maxOutputTokens: 20 });
+        const resJson = await callSecureGeminiEdgeFunction(prompt, undefined, { maxOutputTokens: 20 }, "gemini-3.5-flash-lite");
         let titleText = resJson.candidates[0].content.parts[0].text.trim();
         titleText = titleText.replace(/^["']|["']$/g, "");
         titleEl.textContent = `⚔️ ${titleText} ⚔️`;
       } catch(err) {
-        titleEl.textContent = `⚔️ The Legendary Sovereign of Aldur ⚔️`;
+        titleEl.textContent = `⚔️ The Legendary Conqueror of Wraeclast ⚔️`;
       }
     }
 
@@ -5846,7 +5856,7 @@ Adventure event: "${promptText}".
 Instructions & Style: ${bardInstructions}
 Respond with ONLY the narrative story text. No introductory remarks, no quotes.`;
 
-        const resJson = await callSecureGeminiEdgeFunction(prompt, null, { maxOutputTokens: 120 }, "gemini-2.5-flash");
+        const resJson = await callSecureGeminiEdgeFunction(prompt, null, { maxOutputTokens: 120 }, "gemini-3.5-flash-lite");
         if (resJson && resJson.candidates && resJson.candidates[0]?.content?.parts?.[0]?.text) {
           narrativeText = resJson.candidates[0].content.parts[0].text.trim();
           narrativeText = narrativeText.replace(/^["']|["']$/g, "");
@@ -6236,7 +6246,8 @@ Musical Style: A solo medieval minstrel singing dramatic lyrics with a warm acou
         }
       } catch(e){}
       
-      input.value = config[target] || "";
+      const entry = config[target];
+      input.value = (entry && typeof entry === "object") ? (entry.portrait_prompt || "") : (entry || "");
     }
 
     async function saveAdminPlayerConfig() {
@@ -6261,7 +6272,10 @@ Musical Style: A solo medieval minstrel singing dramatic lyrics with a warm acou
         }
       } catch(e){}
       
-      config[target] = text;
+      const prevEntry = config[target];
+      config[target] = (prevEntry && typeof prevEntry === "object")
+        ? { ...prevEntry, portrait_prompt: text }
+        : { portrait_prompt: text };
       
       try {
         const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/sync_vault_item`, {

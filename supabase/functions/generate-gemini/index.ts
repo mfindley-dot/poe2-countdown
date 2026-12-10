@@ -30,7 +30,35 @@ serve(async (req) => {
     const imageUrls = body.imageUrls || [];
     const systemInstruction = body.systemInstruction;
     const generationConfig = body.generationConfig;
-    const model = body.model || "gemini-3.1-flash-image";
+    const ALLOWED_MODELS = new Set([
+      "gemini-3.5-flash-lite",
+      "gemini-3.5-flash",
+      "gemini-3.8-flash",
+      "gemini-3.1-flash-image",
+      "gemini-3-pro-image",
+      "lyria-3-pro-preview",
+      "lyria-3-clip-preview"
+    ]);
+    const requestedModel = typeof body.model === "string" ? body.model.trim() : "";
+    const model = ALLOWED_MODELS.has(requestedModel) ? requestedModel : "gemini-3.1-flash-image";
+
+    const ALLOWED_IMAGE_HOSTS = new Set([
+      "poe2db.tw",
+      "cdn.poe2db.tw",
+      "web.poecdn.com",
+      "qqljadcpxsubawmzkecl.supabase.co"
+    ]);
+    function isAllowedImageUrl(rawUrl: unknown): rawUrl is string {
+      if (typeof rawUrl !== "string") return false;
+      try {
+        const parsed = new URL(rawUrl);
+        if (parsed.protocol !== "https:") return false;
+        const host = parsed.hostname.toLowerCase();
+        return ALLOWED_IMAGE_HOSTS.has(host) || host.endsWith(".poecdn.com") || host.endsWith(".poe2db.tw");
+      } catch {
+        return false;
+      }
+    }
 
     // 4. If contents is not provided, fall back to constructing it from prompt
     if (!contents) {
@@ -44,10 +72,14 @@ serve(async (req) => {
       }
     }
 
-    // 5. Fetch and encode image URLs, then inject them as inlineData parts
-    if (imageUrls.length > 0) {
+    // 5. Fetch and encode allowlisted image URLs (SSRF-guarded), then inject them as inlineData parts
+    if (Array.isArray(imageUrls) && imageUrls.length > 0) {
       const fetchedParts: any[] = [];
-      for (const url of imageUrls) {
+      for (const url of imageUrls.slice(0, 12)) {
+        if (!isAllowedImageUrl(url)) {
+          console.warn(`[generate-gemini] Blocked non-allowlisted imageUrl: ${String(url)}`);
+          continue;
+        }
         try {
           console.log(`[generate-gemini] Fetching item graphic for Gemini context: ${url}`);
           const imgRes = await fetch(url);

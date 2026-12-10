@@ -2,7 +2,7 @@
 
 // Default pre-allocated shared keys loaded dynamically from git-ignored config.json
 let defaultGeminiKey = "";
-let defaultSupabaseUrl = "https://qqljadcpxsubawmzkecl.supabase.co";
+let defaultSupabaseUrl = "https://ofa-online.onrender.com/api/glg-vault";
 let defaultSupabaseAnonKey = "sb_publishable_T8G6w3OtwXRG_cXd_-h9YQ_s8U9iDnx";
 let defaultGuildWriteKey = "BCU5C-reDUecvjLm4tV6QkGVvTGbX-Uyuyz5Xtpml5A";
 
@@ -44,6 +44,10 @@ const appConfidenceReason = document.getElementById("appConfidenceReason");
 
 // Bulk / Vault Routing Elements
 const bulkTabIndexInput = document.getElementById("bulkTabIndex");
+const bulkLeagueInput = document.getElementById("bulkLeague");
+const bulkStashTypeSelect = document.getElementById("bulkStashType");
+const bulkAccountNameInput = document.getElementById("bulkAccountName");
+const btnBulkSync = document.getElementById("btnBulkSync");
 const vaultStashTypeSelect = document.getElementById("vaultStashType");
 const personalRoutingFields = document.getElementById("personalRoutingFields");
 const vaultUsernameSelect = document.getElementById("vaultUsername");
@@ -189,10 +193,13 @@ CURRENCY SPATIAL VISUAL GUIDE:
 4. SCROLL OF WISDOM:
    - scroll (Red-tied blue scroll icon on the right side)
 
-5. BOTTOM DUMP/LEAGUE SLOTS (Runes of Aldur League items):
+5. BOTTOM DUMP/LEAGUE SLOTS (Conquerors of Wraeclast 1.0 League items):
    - verisium: Verisium Ore (stacks of blue crystals/shards)
    - runic_alloy: Runic Alloy (stacks of blue metallic bars)
-   - aldurs_legacy: Aldur's Legacy Rune (rare golden rune with intricate glyph)
+   - forgemark: Conqueror Forgemark (gold/crimson forged crest currency)
+   - bloodvial: Vaal Blood Vial (crimson Vaal vial)
+   - crimson_iron: Crimson Iron Ingot (dark red smithing ingot)
+   - aldurs_legacy: Legacy Rune (rare golden rune with intricate glyph)
    - iron_rune: Iron Rune (round dark grey rune with an iron symbol)
    - gold_rune: Gold Rune (round gold rune with a gold symbol)
    - stone_rune: Stone Rune (round grey stone rune with a stone symbol)
@@ -241,6 +248,9 @@ const STASH_SCAN_SCHEMA = {
         perfect_jeweller: { type: "INTEGER" },
         verisium: { type: "INTEGER" },
         runic_alloy: { type: "INTEGER" },
+        forgemark: { type: "INTEGER" },
+        bloodvial: { type: "INTEGER" },
+        crimson_iron: { type: "INTEGER" },
         aldurs_legacy: { type: "INTEGER" },
         iron_rune: { type: "INTEGER" },
         gold_rune: { type: "INTEGER" },
@@ -332,7 +342,8 @@ const APPRAISER_SCHEMA = {
   required: ["name", "base_type", "rarity", "item_level", "level_req", "explicit_mods", "strategy_route", "target_archetype", "bot_culling_logs", "confidence_score", "confidence_reason"]
 };
 
-// Static Local Crafting Weights Database for Chrome Extension
+// Static Local Crafting Weights Database for Chrome Extension (PoE 2 1.0)
+let ACTIVE_POE2_LEAGUE = "Conquerors of Wraeclast";
 const CRAFTING_COSTS_DB = {
     bases: {
         standard_rare_base: 5.0,
@@ -351,13 +362,15 @@ const CRAFTING_COSTS_DB = {
         "Generic Essence": { cost_chaos: 3.0, avg_attempts: 80 }
     },
     metamods: {
-        "Prefixes Cannot Be Changed": 300.0,
-        "Suffixes Cannot Be Changed": 300.0,
-        "Can have up to 3 Crafted Modifiers": 300.0,
-        "Multimod": 300.0
+        "Omen of Whittling": 180.0,
+        "Omen of Dextral Erasure": 220.0,
+        "Omen of Sinistral Erasure": 220.0,
+        "Conqueror Forgemark": 18.0
     },
     orbs: {
-        "Veiled Orb": 600.0,
+        "Greater Exalted Orb": 25.0,
+        "Perfect Exalted Orb": 45.0,
+        "Greater Chaos Orb": { cost_chaos: 2.2, avg_attempts: 160 },
         "Chaos Orb Spam": { cost_chaos: 1.0, avg_attempts: 350 },
         "Exalted Orb Slam": 15.0,
         "Orb of Annulment": 5.0,
@@ -366,8 +379,45 @@ const CRAFTING_COSTS_DB = {
     divine_rate: 150.0 // Chaos per Divine Orb standard rate
 };
 
+async function resolveActivePoE2League() {
+    const manual = bulkLeagueInput?.value?.trim();
+    if (manual) {
+        ACTIVE_POE2_LEAGUE = manual;
+        return manual;
+    }
+    return new Promise((resolve) => {
+        chrome.storage.local.get(["active_poe2_league", "active_poe2_league_ts"], async (data) => {
+            const now = Date.now();
+            if (data.active_poe2_league && data.active_poe2_league_ts && (now - data.active_poe2_league_ts < 21600000)) {
+                ACTIVE_POE2_LEAGUE = data.active_poe2_league;
+                return resolve(ACTIVE_POE2_LEAGUE);
+            }
+            try {
+                const res = await fetch("https://www.pathofexile.com/api/trade2/data/leagues", {
+                    headers: { "User-Agent": "Mozilla/5.0 GLGPoE2AppraiserExtension/1.0" }
+                });
+                if (res.ok) {
+                    const json = await res.json();
+                    const poe2Leagues = (json.result || []).filter(l => (l.realm || "poe2") === "poe2");
+                    const preferred = poe2Leagues.find(l => !/^(Standard|Hardcore|Solo Self-Found)/i.test(l.id)) || poe2Leagues[0];
+                    if (preferred && preferred.id) {
+                        ACTIVE_POE2_LEAGUE = preferred.id;
+                        chrome.storage.local.set({ active_poe2_league: ACTIVE_POE2_LEAGUE, active_poe2_league_ts: now });
+                        return resolve(ACTIVE_POE2_LEAGUE);
+                    }
+                }
+            } catch (err) {
+                console.warn("[TRADE CLIENT] League discovery fallback:", err);
+            }
+            ACTIVE_POE2_LEAGUE = "Conquerors of Wraeclast";
+            resolve(ACTIVE_POE2_LEAGUE);
+        });
+    });
+}
+
 // Dynamic rate indexer cache helpers
 async function fetchLiveDivineRate() {
+    const league = await resolveActivePoE2League();
     return new Promise((resolve) => {
         chrome.storage.local.get(["live_divine_rate", "live_divine_rate_timestamp"], async (data) => {
             const now = Date.now();
@@ -378,8 +428,8 @@ async function fetchLiveDivineRate() {
                 return resolve(data.live_divine_rate);
             }
             
-            console.log("[TRADE CLIENT] Refreshing real-time Divine exchange indexer for league: Aldur...");
-            const url = `https://www.pathofexile.com/api/trade2/exchange/poe2/Aldur`;
+            console.log(`[TRADE CLIENT] Refreshing real-time Divine exchange indexer for league: ${league}...`);
+            const url = `https://www.pathofexile.com/api/trade2/exchange/poe2/${encodeURIComponent(league)}`;
             const payload = {
                 exchange: {
                     status: { option: "online" },
@@ -454,8 +504,9 @@ async function throttle() {
 }
 
 async function searchTradeItem(queryPayload) {
+    const league = await resolveActivePoE2League();
     await throttle();
-    const url = `https://www.pathofexile.com/api/trade2/search/poe2/Aldur`;
+    const url = `https://www.pathofexile.com/api/trade2/search/poe2/${encodeURIComponent(league)}`;
     try {
         const res = await fetch(url, {
             method: "POST",
@@ -698,7 +749,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     "chkForceLocal", "metaContextInput"
   ], (data) => {
     geminiInput.value = data.geminiKey || defaultGeminiKey;
-    supabaseUrlInput.value = data.supabaseUrl || defaultSupabaseUrl;
+    const savedUrl = (data.supabaseUrl && !data.supabaseUrl.includes("qqljadcpxsubawmzkecl.supabase.co"))
+      ? data.supabaseUrl
+      : defaultSupabaseUrl;
+    if (data.supabaseUrl && data.supabaseUrl.includes("qqljadcpxsubawmzkecl.supabase.co")) {
+      chrome.storage.local.set({ supabaseUrl: defaultSupabaseUrl });
+    }
+    supabaseUrlInput.value = savedUrl;
     supabaseAnonKeyInput.value = data.supabaseAnonKey || defaultSupabaseAnonKey;
     guildWriteKeyInput.value = data.guildWriteKey || defaultGuildWriteKey;
     
@@ -826,14 +883,14 @@ async function readClipboardText() {
 }
 
 let VAULT_PASSCODE_HASHES = {
-  "baorunner": "f00bf0465d1fede533b97579707f2557931fcf992d37eacbec7f034edd50c2ec", // bao79
-  "chaz": "ddb17e5b8507c3a861fe23bfc9a38a3ac6462cf0ed331f2cc2ae8b8e587683de", // chz42
-  "creg": "01dcef73763a5e49774bff772269f818be1ceb86600b486668ac7a659b06463a", // crg88
-  "huneybutta": "b042927dd1b6249c78655880ab617219dcb971b5176fabdac61c626614340a42", // hny13
-  "pseudofro": "394d29b7998e3510c930746d15e2a61d5cb87a08f0fb59ad94d0b8212fae0d80", // psd64
-  "radiocommander": "1bc844f5e006387edaf2de438063666b0c21c72dfd4636666d6db2b64cd6bf9b", // rad75
-  "smooth": "9741cb6124b4184fa4d7c24400a9d35079bdc3ea98c59590af05b15f1da3cd62", // smh27
-  "petejohn": "61cd970e71bf78349a0c6a501a3d7944a70a7ac4c2f8f3b639efc7c9bd60511d" // pet33
+  "baorunner": "f00bf0465d1fede533b97579707f2557931fcf992d37eacbec7f034edd50c2ec",
+  "chaz": "ddb17e5b8507c3a861fe23bfc9a38a3ac6462cf0ed331f2cc2ae8b8e587683de",
+  "creg": "01dcef73763a5e49774bff772269f818be1ceb86600b486668ac7a659b06463a",
+  "huneybutta": "b042927dd1b6249c78655880ab617219dcb971b5176fabdac61c626614340a42",
+  "pseudofro": "394d29b7998e3510c930746d15e2a61d5cb87a08f0fb59ad94d0b8212fae0d80",
+  "radiocommander": "1bc844f5e006387edaf2de438063666b0c21c72dfd4636666d6db2b64cd6bf9b",
+  "smooth": "9741cb6124b4184fa4d7c24400a9d35079bdc3ea98c59590af05b15f1da3cd62",
+  "petejohn": "61cd970e71bf78349a0c6a501a3d7944a70a7ac4c2f8f3b639efc7c9bd60511d"
 };
 
 async function loadLiveExtensionHashes() {
@@ -976,7 +1033,7 @@ async function captureAndUpload(stream, geminiKey, supabaseUrl, supabaseAnonKey,
     previewCanvas.style.display = "block";
     log("Running Gemini Multimodal Vision active-tab classification via secure Supabase proxy...");
     
-    const apiUrL = "https://qqljadcpxsubawmzkecl.supabase.co/functions/v1/appraise-item";
+    const apiUrL = `${supabaseUrl || defaultSupabaseUrl}/functions/v1/appraise-item`;
     
     const payload = {
       contents: [{
@@ -1049,6 +1106,9 @@ async function captureAndUpload(stream, geminiKey, supabaseUrl, supabaseAnonKey,
         mirror: cData.mirror || 0,
         verisium: cData.verisium || 0,
         runic_alloy: cData.runic_alloy || 0,
+        forgemark: cData.forgemark || 0,
+        bloodvial: cData.bloodvial || 0,
+        crimson_iron: cData.crimson_iron || 0,
         aldurs_legacy: cData.aldurs_legacy || 0,
         iron_rune: cData.iron_rune || 0,
         gold_rune: cData.gold_rune || 0,
@@ -1057,8 +1117,9 @@ async function captureAndUpload(stream, geminiKey, supabaseUrl, supabaseAnonKey,
       };
       
       const rates = {
-        mirror: 40000.0, divine: 150.0, exalted: 15.0, annulment: 5.0, vaal: 2.0,
-        chaos: 1.0, regal: 0.8, alchemy: 0.5, transmute: 0.2, augmentation: 0.15, scroll: 0.05
+        mirror: 40000.0, divine: 150.0, forgemark: 18.0, exalted: 15.0, bloodvial: 12.0,
+        annulment: 5.0, crimson_iron: 4.5, vaal: 2.0, chaos: 1.0, regal: 0.8, alchemy: 0.5,
+        transmute: 0.2, augmentation: 0.15, scroll: 0.05
       };
       let total_chaos = 0.0;
       Object.keys(core_data).forEach(k => {
@@ -1089,8 +1150,8 @@ async function captureAndUpload(stream, geminiKey, supabaseUrl, supabaseAnonKey,
         throw new Error(`Supabase push failed: ${await pushRes.text()}`);
       }
       
-      log(`✅ Guild Vault Currency synced successfully! Net Worth: ${total_chaos.toFixed(0)}c (~${(total_chaos/150).toFixed(1)} EX)`, "success");
-      
+      log(`✅ Guild Vault Currency synced successfully! Net Worth: ${total_chaos.toFixed(0)}c (~${(total_chaos/150).toFixed(1)} Div)`, "success");
+    } else {
       // Standard / Quad / Specialty Gear Stash tabs culling & reconciliation
       const gearItems = data.gear_items || [];
       log(`Scanned ${gearItems.length} items. Ditching coordinates and appraising via fingerprints...`);
@@ -1286,12 +1347,15 @@ async function captureAndUpload(stream, geminiKey, supabaseUrl, supabaseAnonKey,
 // ==========================================
 
 // Local Triage Layer: Short-circuits simple commodities in JS same-origin
-const CHASE_UNIQUES_WATCHLIST = ["mageblood", "headhunter", "the taming", "bereks respite", "dreamfeather"];
+const CHASE_UNIQUES_WATCHLIST = ["astramentis", "ingenuity", "temporalis", "dream fragments", "headhunter", "the taming", "dreamfeather"];
 const COMMODITY_BASELINES = {
     "mirror of kalandra": 40000.0,
     "hinekoras lock": 15000.0,
     "divine orb": 150.0,
+    "conqueror forgemark": 18.0,
     "exalted orb": 15.0,
+    "vaal blood vial": 12.0,
+    "crimson iron ingot": 4.5,
     "greater exalted orb": 25.0,
     "perfect exalted orb": 45.0,
     "chaos orb": 1.0,
@@ -1322,6 +1386,9 @@ const COMMODITY_BASELINES = {
     "iron rune": 0.2,
     "gold rune": 0.5,
     "stone rune": 0.3,
+    "omen of whittling": 180.0,
+    "omen of dextral erasure": 220.0,
+    "omen of sinistral erasure": 220.0,
     "essence of wrath": 4.0,
     "essence of anger": 4.0,
     "essence of hatred": 4.0,
@@ -1341,6 +1408,8 @@ async function routeAppraisalRequestJS(rawText) {
     
     if (lines.length === 0) return null;
     
+    const itemClassLine = lines.find(l => l.startsWith("Item Class:")) || "";
+    const itemClass = itemClassLine.replace("Item Class:", "").trim().toLowerCase();
     const rarityLine = lines.find(l => l.startsWith("Rarity:")) || "";
     const rarity = rarityLine.replace("Rarity:", "").trim();
     
@@ -1356,14 +1425,15 @@ async function routeAppraisalRequestJS(rawText) {
         }
     }
     
-    // Triage Check 1: Commodities
+    // Triage Check 1: Commodities (check Item Class / Rarity, never substring-match socketed gear text!)
     const isCurrency = rarity === "Currency";
-    const textLower = text.toLowerCase();
-    const isEssence = textLower.includes("essence");
-    const isRune = textLower.includes("rune");
-    const isFragment = textLower.includes("fragment") || textLower.includes("splinter");
+    const nameLower = itemName.toLowerCase();
+    const isSocketableClass = itemClass.includes("socketable") || itemClass.includes("rune") || itemClass.includes("soul core") || itemClass.includes("idol");
+    const isCurrencyClass = itemClass.includes("currency") || itemClass.includes("fragment") || itemClass.includes("tablet");
+    const isEssenceOrFragment = isCurrency && (nameLower.includes("essence") || nameLower.includes("fragment") || nameLower.includes("splinter"));
+    const isCommodity = isCurrency || isSocketableClass || isCurrencyClass || isEssenceOrFragment;
     
-    if (isCurrency || isEssence || isRune || isFragment) {
+    if (isCommodity) {
         console.log(`[LOCAL TRIAGE] Commodity detected: ${itemName}. Bypassing AI.`);
         const key = itemName.toLowerCase().trim();
         let priceStr = "2 Chaos Orbs";
@@ -1660,7 +1730,7 @@ async function appraiseItemText(itemText, autoSync = false) {
     
     logBox.innerHTML = `Status: Appraising complex rare item via secure Supabase proxy... ${autoSync ? '(Auto-Syncing)' : ''}`;
     
-    const apiUrL = "https://qqljadcpxsubawmzkecl.supabase.co/functions/v1/appraise-item";
+    const apiUrL = `${supabaseUrl || defaultSupabaseUrl}/functions/v1/appraise-item`;
     
     const metaContext = metaContextInput.value.trim();
     let promptText = "";
@@ -2042,10 +2112,10 @@ async function bulkSyncStashTab() {
   const supabaseUrl = supabaseUrlInput.value.trim();
   const supabaseAnonKey = supabaseAnonKeyInput.value.trim();
   const guildWriteKey = guildWriteKeyInput.value.trim();
-  const league = bulkLeagueInput.value.trim();
-  const tabIndex = parseInt(bulkTabIndexInput.value.trim(), 10) || 0;
-  const stashType = bulkStashTypeSelect.value;
-  const accountName = bulkAccountNameInput.value.trim();
+  const league = bulkLeagueInput?.value?.trim() || ACTIVE_POE2_LEAGUE || "Conquerors of Wraeclast";
+  const tabIndex = parseInt(bulkTabIndexInput?.value?.trim() || "0", 10) || 0;
+  const stashType = bulkStashTypeSelect?.value || "guild";
+  const accountName = bulkAccountNameInput?.value?.trim() || "";
   
   if (!supabaseUrl || !supabaseAnonKey) {
     log("Error: Supabase URL and Anon Key required.", "error");
@@ -2373,8 +2443,10 @@ async function bulkSyncStashTab() {
   }
 }
 
-// Bind Syncer trigger button
-btnBulkSync.addEventListener("click", bulkSyncStashTab);
+// Bind Syncer trigger button safely if present in DOM
+if (btnBulkSync) {
+  btnBulkSync.addEventListener("click", bulkSyncStashTab);
+}
 
 
 
@@ -2478,8 +2550,8 @@ function renderAuditResults(fire, cold, light, str, dex, int) {
     btnBuyDeficiency.style.display = "block";
     btnBuyDeficiency.textContent = worst.label;
 
-    // GGG official trade query object for Ring slot with deficiency filter
-    const league = bulkLeagueInput.value.trim() || "Runes of Aldur";
+    // GGG official PoE 2 trade query object for Ring slot with deficiency filter
+    const league = bulkLeagueInput?.value?.trim() || ACTIVE_POE2_LEAGUE || "Conquerors of Wraeclast";
     const tradeQuery = {
       query: {
         status: { option: "online" },
@@ -2499,7 +2571,7 @@ function renderAuditResults(fire, cold, light, str, dex, int) {
     };
 
     btnBuyDeficiency.onclick = () => {
-      const tradeUrl = `https://www.pathofexile.com/trade/search/${encodeURIComponent(league)}?q=${encodeURIComponent(JSON.stringify(tradeQuery))}`;
+      const tradeUrl = `https://www.pathofexile.com/trade2/search/poe2/${encodeURIComponent(league)}?q=${encodeURIComponent(JSON.stringify(tradeQuery))}`;
       window.open(tradeUrl, "_blank");
     };
   } else {
@@ -2572,7 +2644,7 @@ async function captureAndOcrCharacter(stream, geminiKey) {
     previewCanvas.style.display = "block";
     log("Running Gemini Vision character sheet OCR analysis via secure Supabase proxy...");
 
-    const apiUrl = "https://qqljadcpxsubawmzkecl.supabase.co/functions/v1/appraise-item";
+    const apiUrl = `${supabaseUrlInput.value.trim() || defaultSupabaseUrl}/functions/v1/appraise-item`;
 
     const payload = {
       contents: [{

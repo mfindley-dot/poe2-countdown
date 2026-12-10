@@ -3198,3 +3198,520 @@ body.ticker-hidden {
   }
 }
 
+/* ==========================================================================
+   V4.0 SHARED GUILD RIBBON, 1.0 ASTROLABE PORTAL & ARMORY FORGE STYLES
+   ========================================================================== */
+
+.guild-core-ribbon {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  background: linear-gradient(90deg, rgba(16, 12, 9, 0.94) 0%, rgba(28, 21, 14, 0.92) 50%, rgba(16, 12, 9, 0.94) 100%);
+  border: 1px solid rgba(212, 175, 55, 0.4);
+  border-radius: 6px;
+  padding: 8px 14px;
+  margin: 0 auto 14px auto;
+  max-width: 1200px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.65), inset 0 0 12px rgba(212, 175, 55, 0.08);
+  box-sizing: border-box;
+}
+
+.guild-ribbon-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.guild-ribbon-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1.5px solid var(--gold-primary);
+  background: #120d09;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  font-size: 1.1rem;
+  flex-shrink: 0;
+}
+
+.guild-ribbon-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.guild-ribbon-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.guild-ribbon-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-header);
+  font-size: 0.85rem;
+  color: #f8fafc;
+}
+
+.guild-faction-pill {
+  font-size: 0.62rem;
+  font-family: var(--font-header);
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  background: rgba(0, 0, 0, 0.45);
+  letter-spacing: 0.8px;
+}
+
+.guild-ribbon-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.72rem;
+  color: #cbd5e1;
+}
+
+.guild-ribbon-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.guild-ribbon-link {
+  text-decoration: none;
+  font-family: var(--font-header);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  color: #e2e8f0;
+  padding: 5px 10px;
+  border: 1px solid rgba(197, 168, 128, 0.35);
+  border-radius: 4px;
+  background: rgba(12, 10, 9, 0.75);
+  transition: all 0.2s ease;
+}
+
+.guild-ribbon-link:hover,
+.guild-ribbon-link.active {
+  border-color: #ffd700;
+  color: #ffd700;
+  background: rgba(45, 34, 18, 0.85);
+  box-shadow: 0 0 10px rgba(255, 215, 0, 0.2);
+}
+
+/* 1.0 Countdown Astrolabe Portal Canvas & Local Time Badge */
+.main-layout {
+  position: relative;
+}
+
+#countdownPortalCanvas {
+  position: absolute;
+  inset: -45px -20px;
+  width: calc(100% + 40px);
+  height: calc(100% + 90px);
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.92;
+}
+
+.main-layout > section {
+  position: relative;
+  z-index: 2;
+}
+
+.countdown-main-card {
+  max-width: 540px;
+  border-color: rgba(251, 191, 36, 0.75);
+  box-shadow:
+    0 12px 35px rgba(0, 0, 0, 0.75),
+    inset 0 0 22px rgba(0, 0, 0, 0.85),
+    0 0 26px rgba(168, 85, 247, 0.14),
+    0 0 18px rgba(212, 175, 55, 0.18);
+}
+
+.release-10-eyebrow {
+  font-family: var(--font-header);
+  font-size: 0.68rem;
+  letter-spacing: 2.2px;
+  color: #c084fc;
+  text-transform: uppercase;
+  margin-bottom: 4px;
+  text-shadow: 0 0 8px rgba(168, 85, 247, 0.45);
+}
+
+.time-block.pulse-tick {
+  animation: secondsPulse 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes secondsPulse {
+  0% { transform: scale(1.08); border-color: rgba(251, 191, 36, 0.85); color: #fde68a; }
+  100% { transform: scale(1); border-color: rgba(212, 175, 55, 0.15); color: #f8fafc; }
+}
+
+.local-launch-strip {
+  margin-top: 8px;
+  padding: 8px 12px;
+  width: 100%;
+  background: rgba(10, 8, 12, 0.78);
+  border: 1px solid rgba(192, 132, 252, 0.3);
+  border-radius: 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.local-launch-badge {
+  font-family: var(--font-header);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #fde68a;
+  letter-spacing: 0.9px;
+}
+
+.visitor-location-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.7rem;
+  color: #cbd5e1;
+}
+
+.tz-toggle-pill {
+  background: rgba(34, 24, 48, 0.85);
+  border: 1px solid rgba(192, 132, 252, 0.55);
+  color: #e9d5ff;
+  font-family: var(--font-header);
+  font-size: 0.62rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.tz-toggle-pill:hover {
+  background: rgba(168, 85, 247, 0.3);
+  border-color: #ffd700;
+  color: #ffd700;
+}
+
+/* Shadow Class & Kit Preview + Waystone Selector */
+.class-selector-row {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.shadow-class-btn {
+  border-color: #a855f7 !important;
+  box-shadow: 0 0 14px rgba(168, 85, 247, 0.25);
+}
+
+.shadow-class-btn.active-class {
+  background: linear-gradient(180deg, #3b1764 0%, #160926 100%) !important;
+  border-color: #e879f9 !important;
+  color: #f5d0fe !important;
+  box-shadow: 0 0 22px rgba(192, 132, 252, 0.55) !important;
+}
+
+.class-kit-preview {
+  max-width: 720px;
+  width: 92%;
+  background: rgba(14, 11, 10, 0.88);
+  border: 1px solid rgba(212, 175, 55, 0.38);
+  border-radius: 6px;
+  padding: 10px 16px;
+  margin-bottom: 18px;
+  text-align: center;
+  font-size: 0.82rem;
+  color: #e2e8f0;
+  line-height: 1.45;
+  box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.7);
+}
+
+.waystone-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.waystone-pill {
+  background: #14100d;
+  border: 1px solid rgba(197, 168, 128, 0.35);
+  color: #cbd5e1;
+  font-family: var(--font-header);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 6px 12px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.waystone-pill:hover:not(:disabled) {
+  border-color: #ffd700;
+  color: #ffd700;
+}
+
+.waystone-pill.active {
+  background: linear-gradient(180deg, #3b2810 0%, #1a1107 100%);
+  border-color: #ffd700;
+  color: #ffd700;
+  box-shadow: 0 0 12px rgba(255, 215, 0, 0.3);
+}
+
+.waystone-pill:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.start-actions-row {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+}
+
+/* Armory & Forge Modal */
+.armory-overlay-modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(4, 3, 3, 0.88);
+  backdrop-filter: blur(4px);
+  z-index: 3000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+}
+
+.armory-overlay-modal.hidden {
+  display: none !important;
+}
+
+.armory-modal-card {
+  width: 100%;
+  max-width: 1060px;
+  max-height: 90vh;
+  overflow-y: auto;
+  background: radial-gradient(circle at top, #1b1510 0%, #0b0907 100%);
+  border: 2px solid #d4af37;
+  border-radius: 8px;
+  padding: 22px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.95), 0 0 35px rgba(212, 175, 55, 0.22);
+  position: relative;
+}
+
+.armory-grid-layout {
+  display: grid;
+  grid-template-columns: 1.05fr 0.95fr 1.1fr;
+  gap: 16px;
+  margin-top: 14px;
+}
+
+@media (max-width: 920px) {
+  .armory-grid-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.armory-pane {
+  background: rgba(10, 8, 7, 0.88);
+  border: 1px solid rgba(197, 168, 128, 0.25);
+  border-radius: 6px;
+  padding: 14px;
+}
+
+.armory-pane-title {
+  font-family: var(--font-header);
+  font-size: 0.85rem;
+  color: #ffd700;
+  letter-spacing: 1.2px;
+  margin: 0 0 10px 0;
+  padding-bottom: 6px;
+  border-bottom: 1px dashed rgba(212, 175, 55, 0.25);
+}
+
+.poe-weapon-card {
+  border-radius: 5px;
+  padding: 12px;
+  background: #090807;
+  border: 1.5px solid #64748b;
+}
+
+.poe-weapon-card.rarity-normal { border-color: #cbd5e1; }
+.poe-weapon-card.rarity-magic { border-color: #60a5fa; box-shadow: inset 0 0 14px rgba(59, 130, 246, 0.14); }
+.poe-weapon-card.rarity-rare { border-color: #facc15; box-shadow: inset 0 0 16px rgba(250, 204, 21, 0.14); }
+.poe-weapon-card.rarity-unique { border-color: #f97316; box-shadow: inset 0 0 18px rgba(249, 115, 22, 0.18); }
+
+.poe-weapon-header {
+  font-family: var(--font-header);
+  font-weight: 800;
+  font-size: 0.95rem;
+  margin-bottom: 4px;
+}
+
+.rarity-normal .poe-weapon-header { color: #f1f5f9; }
+.rarity-magic .poe-weapon-header { color: #93c5fd; }
+.rarity-rare .poe-weapon-header { color: #fde047; }
+.rarity-unique .poe-weapon-header { color: #fb923c; }
+
+.poe-weapon-sub {
+  font-size: 0.72rem;
+  color: #94a3b8;
+  margin-bottom: 8px;
+}
+
+.poe-weapon-implicit {
+  font-size: 0.76rem;
+  color: #e9d5ff;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 6px 0;
+  margin: 6px 0;
+}
+
+.poe-weapon-affix {
+  font-size: 0.76rem;
+  color: #93c5fd;
+  line-height: 1.45;
+}
+
+.poe-corrupted-tag {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: #ef4444;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+.forge-orb-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.forge-orb-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  background: #14100d;
+  border: 1px solid rgba(212, 175, 55, 0.35);
+  border-radius: 4px;
+  color: #f1f5f9;
+  cursor: pointer;
+  font-size: 0.74rem;
+  text-align: left;
+  transition: all 0.18s ease;
+}
+
+.forge-orb-btn:hover:not(:disabled) {
+  border-color: #ffd700;
+  background: #231b12;
+  transform: translateY(-1px);
+}
+
+.forge-orb-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.forge-orb-btn img {
+  width: 24px;
+  height: 24px;
+  image-rendering: pixelated;
+}
+
+.armory-stash-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.armory-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  background: #120e0b;
+  border: 1px solid rgba(197, 168, 128, 0.25);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.armory-item-row.selected {
+  border-color: #ffd700;
+  background: rgba(45, 34, 16, 0.65);
+}
+
+.armory-item-row.equipped {
+  box-shadow: inset 3px 0 0 #10b981;
+}
+
+/* 4-Tab Leaderboard Enhancements */
+.leaderboard-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.leaderboard-tabs .tab-btn {
+  flex: 1;
+  min-width: 110px;
+  font-size: 0.72rem;
+  padding: 7px 6px;
+}
+
+.guild-honors-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 10px;
+  max-height: 380px;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+.honor-card {
+  background: rgba(14, 11, 9, 0.92);
+  border: 1px solid rgba(212, 175, 55, 0.3);
+  border-radius: 5px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.honor-card a {
+  color: #ffd700;
+  text-decoration: none;
+  font-family: var(--font-header);
+  font-weight: 700;
+}
+
+.honor-card a:hover {
+  text-decoration: underline;
+}
+
+

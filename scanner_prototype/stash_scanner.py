@@ -17,14 +17,14 @@ except ImportError:
 # Define the exact Path of Exile 2 currency types including Greater, Perfect, and Jeweller tiers
 class Poe2CurrencyStash(BaseModel):
     # Left-hand 5x3 Grid (Row 1)
-    augmentation: int = Field(default=0, description="Quantity of Orb of Augmentation (Row 1, Col 1)")
-    greater_augmentation: int = Field(default=0, description="Quantity of Greater Orb of Augmentation (Row 1, Col 2)")
-    perfect_augmentation: int = Field(default=0, description="Quantity of Perfect Orb of Augmentation (Row 1, Col 3)")
+    transmute: int = Field(default=0, description="Quantity of Orb of Transmutation (Row 1, Col 1)")
+    greater_transmute: int = Field(default=0, description="Quantity of Greater Orb of Transmutation (Row 1, Col 2)")
+    perfect_transmute: int = Field(default=0, description="Quantity of Perfect Orb of Transmutation (Row 1, Col 3)")
     
     # Left-hand 5x3 Grid (Row 2)
-    transmute: int = Field(default=0, description="Quantity of Orb of Transmutation (Row 2, Col 1)")
-    greater_transmute: int = Field(default=0, description="Quantity of Greater Orb of Transmutation (Row 2, Col 2)")
-    perfect_transmute: int = Field(default=0, description="Quantity of Perfect Orb of Transmutation (Row 2, Col 3)")
+    augmentation: int = Field(default=0, description="Quantity of Orb of Augmentation (Row 2, Col 1)")
+    greater_augmentation: int = Field(default=0, description="Quantity of Greater Orb of Augmentation (Row 2, Col 2)")
+    perfect_augmentation: int = Field(default=0, description="Quantity of Perfect Orb of Augmentation (Row 2, Col 3)")
     
     # Left-hand 5x3 Grid (Row 3)
     regal: int = Field(default=0, description="Quantity of Regal Orb (Row 3, Col 1)")
@@ -42,19 +42,19 @@ class Poe2CurrencyStash(BaseModel):
     perfect_chaos: int = Field(default=0, description="Quantity of Perfect Chaos Orb (Row 5, Col 3)")
     
     # Central 3x3 Utility Grid (Row 1)
-    vaal: int = Field(default=0, description="Quantity of Vaal Orb (Central Row 1, Col 1)")
-    alchemy: int = Field(default=0, description="Quantity of Orb of Alchemy (Central Row 1, Col 2)")
-    divine: int = Field(default=0, description="Quantity of Divine Orb (Central Row 1, Col 3)")
+    alchemy: int = Field(default=0, description="Quantity of Orb of Alchemy (Central Row 1, Col 1)")
+    vaal: int = Field(default=0, description="Quantity of Vaal Orb (Central Row 1, Col 2)")
+    annulment: int = Field(default=0, description="Quantity of Orb of Annulment (Central Row 1, Col 3)")
     
     # Central 3x3 Utility Grid (Row 2)
     chance: int = Field(default=0, description="Quantity of Orb of Chance (Central Row 2, Col 1)")
-    annulment: int = Field(default=0, description="Quantity of Orb of Annulment (Central Row 2, Col 2)")
-    artificer: int = Field(default=0, description="Quantity of Artificer's Orb (Central Row 2, Col 3)")
+    fracturing: int = Field(default=0, description="Quantity of Fracturing Orb (Central Row 2, Col 2)")
+    divine: int = Field(default=0, description="Quantity of Divine Orb (Central Row 2, Col 3)")
     
     # Central 3x3 Utility Grid (Row 3)
-    fracturing: int = Field(default=0, description="Quantity of Fracturing Orb (Central Row 3, Col 1)")
-    hinekoras_lock: int = Field(default=0, description="Quantity of Hinekora's Lock (Central Row 3, Col 2)")
-    mirror: int = Field(default=0, description="Quantity of Mirror of Kalandra (Central Row 3, Col 3)")
+    hinekoras_lock: int = Field(default=0, description="Quantity of Hinekora's Lock (Central Row 3, Col 1)")
+    mirror: int = Field(default=0, description="Quantity of Mirror of Kalandra (Central Row 3, Col 2)")
+    artificer: int = Field(default=0, description="Quantity of Artificer's Orb (Central Row 3, Col 3)")
     
     # Top-Right horizontal cluster (Jewellers' Tiers)
     lesser_jeweller: int = Field(default=0, description="Quantity of Lesser Jeweller's Orb (Left loop)")
@@ -64,10 +64,13 @@ class Poe2CurrencyStash(BaseModel):
     # Misc currencies
     scroll: int = Field(default=0, description="Quantity of Scroll of Wisdom")
     
-    # Runes of Aldur League items
+    # Conquerors of Wraeclast 1.0 League items
     verisium: int = Field(default=0, description="Quantity of Verisium Ore")
     runic_alloy: int = Field(default=0, description="Quantity of Runic Alloy")
-    aldurs_legacy: int = Field(default=0, description="Quantity of Aldur's Legacy Rune")
+    forgemark: int = Field(default=0, description="Quantity of Conqueror Forgemark")
+    bloodvial: int = Field(default=0, description="Quantity of Vaal Blood Vial")
+    crimson_iron: int = Field(default=0, description="Quantity of Crimson Iron Ingot")
+    aldurs_legacy: int = Field(default=0, description="Quantity of Legacy Rune")
     iron_rune: int = Field(default=0, description="Quantity of Iron Rune")
     gold_rune: int = Field(default=0, description="Quantity of Gold Rune")
     stone_rune: int = Field(default=0, description="Quantity of Stone Rune")
@@ -145,7 +148,7 @@ def main():
     
     # 1. Fetch Gemini API Key and Supabase Configs
     default_key = None
-    default_supabase_url = "https://qqljadcpxsubawmzkecl.supabase.co"
+    default_supabase_url = "https://ofa-online.onrender.com/api/glg-vault"
     default_supabase_anon_key = "sb_publishable_T8G6w3OtwXRG_cXd_-h9YQ_s8U9iDnx"
     default_guild_write_key = "BCU5C-reDUecvjLm4tV6QkGVvTGbX-Uyuyz5Xtpml5A"
     
@@ -200,10 +203,10 @@ def main():
     
     # 3. Mode Routing
     if args.mode == "currency":
-        print("Uploading image and invoking Gemini-2.5-Flash in CURRENCY mode...")
+        print("Uploading image and invoking Gemini 3.5 Flash Lite in CURRENCY mode...")
         try:
             response = client.models.generate_content(
-                model='gemini-2.5-flash',
+                model='gemini-3.5-flash-lite',
                 contents=[img, "Extract the exact quantities of all visible Path of Exile 2 currency items in this Currency Stash Tab image."],
                 config=types.GenerateContentConfig(
                     system_instruction=(
@@ -224,10 +227,13 @@ def main():
                         "4. SCROLL OF WISDOM:\n"
                         "   - scroll: Red-tied blue scroll icon, located on the right side.\n\n"
                         "5. BOTTOM DUMP/LEAGUE SLOTS:\n"
-                        "   - Identify active items from the Runes of Aldur League:\n"
+                        "   - Identify active items from Conquerors of Wraeclast 1.0:\n"
                         "     * verisium: Verisium Ore (stacks of blue crystals/shards)\n"
                         "     * runic_alloy: Runic Alloy (stacks of blue metallic bars)\n"
-                        "     * aldurs_legacy: Aldur's Legacy Rune (rare golden rune with intricate glyph)\n"
+                        "     * forgemark: Conqueror Forgemark (gold/crimson forged crest)\n"
+                        "     * bloodvial: Vaal Blood Vial (crimson Vaal vial)\n"
+                        "     * crimson_iron: Crimson Iron Ingot (dark red smithing ingot)\n"
+                        "     * aldurs_legacy: Legacy Rune (rare golden rune with intricate glyph)\n"
                         "     * iron_rune: Iron Rune (round dark grey rune with an iron symbol)\n"
                         "     * gold_rune: Gold Rune (round gold rune with a gold symbol)\n"
                         "     * stone_rune: Stone Rune (round grey stone rune with a stone symbol)\n"
@@ -247,9 +253,9 @@ def main():
             
             data = json.loads(response.text)
             rates = {
-                "mirror": 40000.0, "hinekoras_lock": 15000.0, "divine": 150.0,
-                "perfect_exalted": 45.0, "greater_exalted": 25.0, "exalted": 15.0,
-                "perfect_chaos": 5.0, "greater_chaos": 2.2, "chaos": 1.0,
+                "mirror": 40000.0, "hinekoras_lock": 15000.0, "divine": 150.0, "forgemark": 18.0,
+                "perfect_exalted": 45.0, "greater_exalted": 25.0, "exalted": 15.0, "bloodvial": 12.0,
+                "crimson_iron": 4.5, "perfect_chaos": 5.0, "greater_chaos": 2.2, "chaos": 1.0,
                 "perfect_jeweller": 5.0, "greater_jeweller": 1.0, "lesser_jeweller": 0.1,
                 "fracturing": 50.0, "artificer": 8.0, "annulment": 5.0,
                 "perfect_regal": 4.0, "greater_regal": 2.0, "regal": 0.8,
@@ -281,6 +287,9 @@ def main():
                     "mirror": data.get("mirror", 0),
                     "verisium": data.get("verisium", 0),
                     "runic_alloy": data.get("runic_alloy", 0),
+                    "forgemark": data.get("forgemark", 0),
+                    "bloodvial": data.get("bloodvial", 0),
+                    "crimson_iron": data.get("crimson_iron", 0),
                     "aldurs_legacy": data.get("aldurs_legacy", 0),
                     "iron_rune": data.get("iron_rune", 0),
                     "gold_rune": data.get("gold_rune", 0),
@@ -317,10 +326,10 @@ def main():
             sys.exit(1)
             
     elif args.mode == "gear":
-        print("Uploading image and invoking Gemini-2.5-Flash in GEAR mode...")
+        print("Uploading image and invoking Gemini 3.5 Flash Lite in GEAR mode...")
         try:
             response = client.models.generate_content(
-                model='gemini-2.5-flash',
+                model='gemini-3.5-flash-lite',
                 contents=[img, "Extract all visible Rare and Unique gear equipment items (rings, belts, amulets, boots, gloves, helmets, weapons, body armours) visible in this Stash Tab screenshot."],
                 config=types.GenerateContentConfig(
                     system_instruction=(
@@ -328,14 +337,14 @@ def main():
                         "Your task is to analyze the stash tab screenshot and extract all visible Rare and Unique equipment items "
                         "placed in the stash grid.\n\n"
                         "For each visible item, extract:\n"
-                        "1. name: The exact in-game name of the item (e.g. 'Dread Loop', 'Mageblood', or base name if unnamed rare)\n"
-                        "2. base: The base item type (e.g. 'Topaz Ring', 'Heavy Belt', 'Leather Belt', 'Eternal Sword')\n"
+                        "1. name: The exact in-game name of the item (e.g. 'Dread Loop', 'Headhunter', or base name if unnamed rare)\n"
+                        "2. base: The base item type (e.g. 'Topaz Ring', 'Heavy Belt', 'Viper Dagger', 'Eternal Sword')\n"
                         "3. rarity: 'Unique' or 'Rare' based on the item color border (orange for Unique, yellow for Rare)\n"
-                        "4. level: Estimated requirement level to equip (e.g. 45 or 80)\n"
-                        "5. ilvl: Estimated item level or 80\n"
-                        "6. affixes: A list of visible explicit and implicit modifiers on the item. If details are not clear, estimate a realistic set of mods based on the item base (e.g. '+35% to Fire Resistance', '+65 to maximum Life' for a rare topaz ring).\n"
-                        "7. flavor: Flavor text if it is a unique item\n"
-                        "8. price: Estimated trade price (e.g. '35 Chaos Orbs' or '248 Divine Orbs')\n"
+                        "4. level: Visible requirement level to equip (default 0 if not shown)\n"
+                        "5. ilvl: Visible item level or 80\n"
+                        "6. affixes: Only transcribe explicit and implicit modifiers that are clearly visible in the screenshot; if text is unreadable or occluded, return an empty list rather than fabricating stats.\n"
+                        "7. flavor: Flavor text if visible on a unique item\n"
+                        "8. price: 'Unappraised' unless a clear price note is visible on the item tooltip\n"
                         "9. logs: Appraisal notes (e.g. 'Snapshot OCR scan')"
                     ),
                     response_mime_type="application/json",
@@ -344,7 +353,7 @@ def main():
             )
             
             print("\n=== GEAR SCAN COMPLETED ===")
-            snapshot = Poe2GearStashSnapshot.parse_raw(response.text)
+            snapshot = Poe2GearStashSnapshot.model_validate_json(response.text)
             print(f"Scanned {len(snapshot.items)} visible gear items inside this tab.")
             for idx, item in enumerate(snapshot.items):
                 fingerprint = item.get_fingerprint()

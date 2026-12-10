@@ -28,6 +28,14 @@ serve(async (req) => {
     const prompt = body.prompt;
     const systemInstruction = body.systemInstruction;
     const generationConfig = body.generationConfig;
+    const ALLOWED_MODELS = new Set([
+      "gemini-3.5-flash-lite",
+      "gemini-3.5-flash",
+      "gemini-3.8-flash",
+      "gemini-2.5-flash"
+    ]);
+    const requestedModel = typeof body.model === "string" ? body.model.trim() : "";
+    const model = ALLOWED_MODELS.has(requestedModel) ? requestedModel : "gemini-3.5-flash-lite";
 
     // 4. Construct content payload if client sent raw prompt string
     if (!contents) {
@@ -41,8 +49,8 @@ serve(async (req) => {
       }
     }
 
-    // 5. Stable REST endpoint targeting gemini-2.5-flash
-    const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`;
+    // 5. Stable REST endpoint targeting current Gemini Flash Lite model
+    const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`;
     
     const requestBody: any = {
       contents: contents
@@ -58,7 +66,7 @@ serve(async (req) => {
       requestBody.generationConfig = generationConfig;
     }
 
-    console.log(`[appraise-item] Proxying request to Gemini API (gemini-2.5-flash)...`);
+    console.log(`[appraise-item] Proxying request to Gemini API (${model})...`);
     const response = await fetch(apiUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

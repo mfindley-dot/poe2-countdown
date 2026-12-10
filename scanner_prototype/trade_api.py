@@ -29,27 +29,87 @@ CRAFTING_COSTS_DB = {
         "Prefixes Cannot Be Changed": 300.0,  # 2 Divine Orbs
         "Suffixes Cannot Be Changed": 300.0,  # 2 Divine Orbs
         "Can have up to 3 Crafted Modifiers": 300.0, # 2 Divine Orbs
-        "Multimod": 300.0
+        "Multimod": 300.0,
+        "Omen of Whittling": 180.0,
+        "Omen of Dextral Erasure": 220.0,
+        "Omen of Sinistral Erasure": 220.0,
+        "Conqueror Forgemark": 18.0
     },
     "orbs": {
         "Veiled Orb": 600.0,              # 4 Divine Orbs
         "Chaos Orb Spam": {"cost_chaos": 1.0, "avg_attempts": 350},
+        "Greater Chaos Orb": {"cost_chaos": 2.2, "avg_attempts": 160},
         "Exalted Orb Slam": 15.0,
+        "Greater Exalted Orb": 25.0,
+        "Perfect Exalted Orb": 45.0,
         "Orb of Annulment": 5.0,
         "Vaal Orb": 2.0
     },
     "divine_rate": 150.0                  # Chaos per Divine Orb standard rate
 }
 
+def cull_price_outliers(prices: List[float]) -> List[float]:
+    """Cull bot/price-fixer lowball and extreme troll outlier listings using IQR + median guards."""
+    valid = sorted([float(p) for p in prices if p is not None and p > 0])
+    if len(valid) < 5:
+        return valid
+    n = len(valid)
+    mid = valid[n // 2] if n % 2 == 1 else (valid[n // 2 - 1] + valid[n // 2]) / 2.0
+    q1 = valid[n // 4]
+    q3 = valid[(3 * n) // 4]
+    iqr = max(q3 - q1, mid * 0.15)
+    lower = max(q1 - 1.5 * iqr, mid * 0.35)
+    upper = max(q3 + 2.5 * iqr, mid * 2.5)
+    filtered = [p for p in valid if lower <= p <= upper]
+    return filtered if filtered else valid
+
 class TradeApiClient:
-    def __init__(self, league: str = "Aldur", cache_file: str = "debug/trade_cache.json"):
-        self.league = league
+    DEFAULT_LEAGUE = "Conquerors of Wraeclast"
+
+    def __init__(self, league: str = DEFAULT_LEAGUE, cache_file: str = "debug/trade_cache.json"):
+        self.league = league or self.DEFAULT_LEAGUE
         self.cache_file = cache_file
         self.last_request_time = 0.0
         self.request_delay = 1.8           # Strict rate-limit delay (1.8s between calls)
         self.user_agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) PoE2Appraiser/1.0"
         self.last_query_id = None
         self.cache = self._load_cache()
+
+    def normalize_currency_to_chaos(self, amount: Any, currency: Optional[str]) -> Optional[float]:
+        """Converts Chaos, Exalted, or Divine listing prices to Chaos equivalent."""
+        if amount is None or not currency:
+            return None
+        cost = float(amount)
+        cur = str(currency).strip().lower()
+        if cur in ("divine", "div"):
+            return cost * float(CRAFTING_COSTS_DB.get("divine_rate", 150.0))
+        if cur in ("exalted", "ex", "exa"):
+            return cost * float(CRAFTING_COSTS_DB["orbs"].get("Exalted Orb Slam", 15.0))
+        return cost
+
+    def fetch_active_league(self) -> str:
+        """Discovers the current active PoE 2 challenge league, caching for 6 hours."""
+        cache_key = "active_poe2_league"
+        cached = self.cache.get(cache_key)
+        if isinstance(cached, dict) and time.time() - cached.get("timestamp", 0) < 21600 and cached.get("league"):
+            self.league = cached["league"]
+            return self.league
+
+        url = "https://www.pathofexile.com/api/trade2/data/leagues"
+        response = self._send_request(url, method="GET")
+        if response and isinstance(response.get("result"), list):
+            poe2 = [l for l in response["result"] if l.get("realm", "poe2") == "poe2"]
+            challenge = [
+                l for l in poe2
+                if not any(l.get("id", "").startswith(p) for p in ("Standard", "Hardcore", "Solo Self-Found"))
+            ]
+            chosen = (challenge[0] if challenge else (poe2[0] if poe2 else {})).get("id")
+            if chosen:
+                self.league = chosen
+                self.cache[cache_key] = {"timestamp": time.time(), "league": chosen}
+                self._save_cache()
+                return chosen
+        return self.league
 
     def _load_cache(self) -> Dict[str, Any]:
         os.makedirs(os.path.dirname(self.cache_file) or "debug", exist_ok=True)
@@ -81,7 +141,8 @@ class TradeApiClient:
                 return rate
 
         print(f"[TRADE CLIENT] Refreshing real-time Divine exchange indexer for league: {self.league}...")
-        url = f"https://www.pathofexile.com/api/trade2/exchange/poe2/{self.league}"
+        league_slug = urllib.parse.quote(self.league, safe="")
+        url = f"https://www.pathofexile.com/api/trade2/exchange/poe2/{league_slug}"
         payload = {
             "exchange": {
                 "status": {"option": "online"},
@@ -112,9 +173,9 @@ class TradeApiClient:
                         rates.append(rate)
             
             if rates:
-                # Calculate average rate of top 5 cheapest listings
-                rates = rates[:5]
-                avg_rate = sum(rates) / len(rates)
+                # Cull price-fixing outliers before averaging
+                filtered_rates = cull_price_outliers(rates)[:5]
+                avg_rate = sum(filtered_rates) / len(filtered_rates)
                 print(f"[TRADE CLIENT] Live Divine rate indexer loaded successfully: 1 Divine = {avg_rate:.1f} Chaos")
                 
                 # Cache the results
@@ -167,7 +228,8 @@ class TradeApiClient:
                 return cached_data["response"]
 
         print(f"[TRADE CLIENT] Querying GGG Trade Search API for league: {self.league}...")
-        url = f"https://www.pathofexile.com/api/trade2/search/poe2/{self.league}"
+        league_slug = urllib.parse.quote(self.league, safe="")
+        url = f"https://www.pathofexile.com/api/trade2/search/poe2/{league_slug}"
         response = self._send_request(url, data=query_payload, method="POST")
         
         if response and "id" in response:
@@ -239,8 +301,8 @@ class TradeApiClient:
         query_id = search_res["id"]
         self.last_query_id = query_id
         
-        # Defensive limit: Fetch only top 3 items to completely avoid 429 lockouts
-        fetch_res = self.fetch_items(result_ids[:3], query_id)
+        # Fetch up to 10 items (max single fetch batch) to detect & cull price-fixers via IQR
+        fetch_res = self.fetch_items(result_ids[:10], query_id)
         if not fetch_res or not fetch_res.get("result"):
             return "1 Chaos Orb"
 
@@ -248,23 +310,15 @@ class TradeApiClient:
         for item_data in fetch_res["result"]:
             listing = item_data.get("listing", {})
             price_info = listing.get("price", {})
-            amount = price_info.get("amount")
-            currency = price_info.get("currency")
-            
-            if amount is not None and currency:
-                # Convert to Chaos baseline
-                cost = float(amount)
-                if currency == "divine":
-                    cost *= CRAFTING_COSTS_DB["divine_rate"]
-                elif currency == "exalted":
-                    cost *= CRAFTING_COSTS_DB["orbs"]["Exalted Orb Slam"]
+            cost = self.normalize_currency_to_chaos(price_info.get("amount"), price_info.get("currency"))
+            if cost is not None:
                 prices_in_chaos.append(cost)
 
         if not prices_in_chaos:
             return "5 Chaos Orbs"
 
-        # Compute average of active listings
-        avg_chaos = sum(prices_in_chaos) / len(prices_in_chaos)
+        culled = cull_price_outliers(prices_in_chaos)
+        avg_chaos = sum(culled) / len(culled)
         
         # Format human-readably
         if avg_chaos >= CRAFTING_COSTS_DB["divine_rate"]:
@@ -373,12 +427,9 @@ class TradeApiClient:
             price_info = listing.get("price", {})
             amount = price_info.get("amount")
             currency = price_info.get("currency")
-            if not amount or not currency:
+            cost = self.normalize_currency_to_chaos(amount, currency)
+            if cost is None:
                 continue
-                
-            cost = float(amount)
-            if currency == "divine":
-                cost *= CRAFTING_COSTS_DB["divine_rate"]
                 
             # Build mock dimensions vector distance based on item mods matching dimensions list
             mods_str = "".join(item.get("item", {}).get("explicitMods", [])).lower()

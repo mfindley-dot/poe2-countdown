@@ -12,17 +12,14 @@ from google.genai import types
 # --------------------------------------------------------------------------
 # Configuration and CONSTANTS
 # --------------------------------------------------------------------------
-SUPABASE_URL = "https://qqljadcpxsubawmzkecl.supabase.co"
+SUPABASE_URL = "https://ofa-online.onrender.com/api/glg-vault"
 SUPABASE_ANON_KEY = "sb_publishable_T8G6w3OtwXRG_cXd_-h9YQ_s8U9iDnx"
 GUILD_WRITE_KEY = "BCU5C-reDUecvjLm4tV6QkGVvTGbX-Uyuyz5Xtpml5A"
-
-DEFAULT_API_KEY = base64.b64decode("QVEuQWI4Uk42S05kWjJxTVBGbm9IamVQTjdKMlluUlpIbnRfdG9XOFk3VFJ4TUYtdlBpMHc=").decode("utf-8")
 
 # List of official Gemini models capable of native image generation (Nano Banana series)
 IMAGE_MODELS = [
     "gemini-3.1-flash-image",      # Nano Banana 2 (Primary)
     "gemini-3-pro-image",          # Nano Banana Pro
-    "gemini-2.5-flash-image",      # Nano Banana 1
 ]
 
 def get_supabase_headers():
@@ -118,8 +115,11 @@ def main():
     parser.add_argument("--key", type=str, default=None, help="Optional Gemini API Key overwrite")
     args = parser.parse_args()
 
-    # Determine API key
-    api_key = args.key or os.environ.get("GEMINI_API_KEY") or DEFAULT_API_KEY
+    # Determine API key from CLI flag or environment variable
+    api_key = args.key or os.environ.get("GEMINI_API_KEY")
+    if not api_key:
+        print("Error: Missing Gemini API key. Provide --key <API_KEY> or set GEMINI_API_KEY in the environment.")
+        sys.exit(1)
     player_id = args.player.lower().strip()
 
     print(f"🏰 Connecting to Guild Vault Supabase Backend...")

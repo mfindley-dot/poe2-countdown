@@ -2,7 +2,8 @@ import os
 import sys
 import json
 import time
-from trade_api import TradeApiClient, execute_appraisal_strategy, CRAFTING_COSTS_DB
+from trade_api import TradeApiClient, execute_appraisal_strategy, CRAFTING_COSTS_DB, cull_price_outliers
+from appraisal_engine import route_appraisal_request
 from appraisal_schema import AppraisalDecision, PseudoGrouping, CraftingMetadata, KNNParameters
 
 def run_dry_run_tests():
@@ -229,6 +230,39 @@ def run_dry_run_tests():
         print("[SUCCESS] K-NN Weighted Euclidean Distance Math: PASSED PERFECTLY")
     else:
         print(f"[ERROR] K-NN Weighted Euclidean Distance Math: FAILED (Got: {appraised_knn_price})")
+
+    # ----------------------------------------------------
+    # TEST 4: Regression Check — Rare Gear with Socketed Iron Rune
+    # ----------------------------------------------------
+    print("\n--- TEST 4: Rare Gear Socketed Rune Triage Regression ---")
+    rare_dagger_text = """Item Class: Daggers
+Rarity: Rare
+Blight Fang
+Viper Dagger
+--------
+Item Level: 79
+--------
+Requirements:
+Level: 65
+--------
+Sockets: S
+--------
+Iron Rune (enchant)
++20% to Fire Resistance
++115 to maximum Life
++38% to Critical Hit Chance
++42% to Cold Resistance"""
+    triage_res = route_appraisal_request(rare_dagger_text, client, gemini_client=object())
+    assert triage_res.get("__ENGAGE_AI__") is True, f"Rare dagger with Iron Rune misclassified! Got: {triage_res}"
+    print("[SUCCESS] Rare Dagger with Socketed Iron Rune properly bypassed commodity triage!")
+
+    # ----------------------------------------------------
+    # TEST 5: IQR Price-Fixer Outlier Culling Check
+    # ----------------------------------------------------
+    print("\n--- TEST 5: Price-Fixer Outlier Culling Verification ---")
+    culled = cull_price_outliers([1.0, 45.0, 48.0, 50.0, 52.0, 55.0, 5000.0])
+    assert 1.0 not in culled and 5000.0 not in culled, f"Outliers not culled! Got: {culled}"
+    print(f"[SUCCESS] Price-fixer & troll outliers culled cleanly: {culled}")
 
     print("\n==================================================")
     print("[SUCCESS] ALL HYBRID ENGINE TESTS COMPLETED SUCCESSFULLY!")

@@ -1,11 +1,7 @@
 import os
 import sys
-import ssl
-try:
-    ssl._create_default_https_context = ssl._create_unverified_context
-except Exception:
-    pass
 import json
+import urllib.parse
 import ctypes
 import ctypes.wintypes
 import threading
@@ -532,8 +528,9 @@ class GLGOverlayUI:
         if query_id:
             def open_trade_site():
                 import webbrowser
-                league = getattr(self.app.trade_client, "league", "Aldur")
-                url = f"https://www.pathofexile.com/trade/search/poe2/{league}/{query_id}"
+                league = getattr(self.app.trade_client, "league", "Conquerors of Wraeclast")
+                league_slug = urllib.parse.quote(league, safe="")
+                url = f"https://www.pathofexile.com/trade2/search/poe2/{league_slug}/{query_id}"
                 print(f"[HUD] Opening trade search in browser: {url}")
                 webbrowser.open(url)
 
@@ -1049,7 +1046,7 @@ class GLGOverlayUI:
 class GLGOverlayApp:
     def __init__(self):
         self.api_enabled = True
-        self.trade_client = TradeApiClient(league="Aldur")
+        self.trade_client = TradeApiClient(league="Conquerors of Wraeclast")
         self.hotkey_thread_id = None
         self.hotkey_vk = 0x71  # Default Ctrl+F2
         self.is_appraising = False  # Thread safety lock
@@ -1232,12 +1229,8 @@ class GLGOverlayApp:
                                 prices = []
                                 for item in fetch_res["result"]:
                                     p = item.get("listing", {}).get("price", {})
-                                    amt = p.get("amount")
-                                    cur = p.get("currency")
-                                    if amt and cur:
-                                        cost = float(amt)
-                                        if cur == "divine":
-                                            cost *= self.trade_client.fetch_live_divine_rate()
+                                    cost = self.trade_client.normalize_currency_to_chaos(p.get("amount"), p.get("currency"))
+                                    if cost is not None:
                                         prices.append(cost)
                                 if prices:
                                     avg = sum(prices) / len(prices)
@@ -1267,10 +1260,11 @@ class GLGOverlayApp:
 
             import urllib.request
             
-            url = "https://qqljadcpxsubawmzkecl.supabase.co/functions/v1/appraise-item"
+            url = "https://ofa-online.onrender.com/api/glg-vault/functions/v1/appraise-item"
             
-            # Construct standard request body targeting gemini-2.5-flash
+            # Construct structured request targeting current Gemini 3.5 Flash Lite
             payload = {
+                "model": "gemini-3.5-flash-lite",
                 "contents": [{
                     "parts": [{"text": prompt}]
                 }],
@@ -1278,7 +1272,8 @@ class GLGOverlayApp:
                     "parts": [{"text": APPRAISAL_SYSTEM_INSTRUCTION}]
                 },
                 "generationConfig": {
-                    "responseMimeType": "application/json"
+                    "responseMimeType": "application/json",
+                    "responseSchema": AppraisalDecision.model_json_schema()
                 }
             }
             
