@@ -16,6 +16,9 @@ if (!localStorage.getItem("GLG_RESET_V3.2")) {
 // ==========================================================================
 
 const canvas = document.getElementById("gameCanvas");
+if (!canvas) {
+  return;
+}
 const ctx = canvas.getContext("2d");
 ctx.imageSmoothingEnabled = false; // Retro pixel feel
 
@@ -767,6 +770,8 @@ function updateClassSelectionUI(selectedClass) {
   if (btnShadow) btnShadow.classList.toggle("active-class", selectedClass === "Shadow");
   if (btnRanger) btnRanger.classList.toggle("active-class", selectedClass === "Ranger");
   if (btnWitch) btnWitch.classList.toggle("active-class", selectedClass === "Witch");
+
+  window.dispatchEvent(new CustomEvent("glgClassSelected", { detail: { heroClass: selectedClass } }));
 
   if (preview) {
     if (selectedClass === "Shadow") {
@@ -7607,6 +7612,15 @@ function initGameEngine() {
     btnShowInstructions.addEventListener("click", () => {
       document.getElementById("startScreen").classList.add("hidden");
       document.getElementById("instructionsScreen").classList.remove("hidden");
+    });
+  }
+
+  const btnPlayDirect = document.getElementById("btnPlayCampaignDirect");
+  if (btnPlayDirect) {
+    btnPlayDirect.addEventListener("click", () => {
+      if (currentGameState === GameState.SELECT) {
+        resetGame();
+      }
     });
   }
 

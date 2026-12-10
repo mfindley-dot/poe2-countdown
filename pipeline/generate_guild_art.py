@@ -36,10 +36,25 @@ ASSETS = [
             "zero characters, zero frames or UI."
         ),
     ),
+    (
+        "game_keyart_bg.png",
+        (
+            "Wide 16:9 AAA dark gothic fantasy action-RPG title screen key art backdrop inspired by "
+            "Path of Exile 2 Acts 1 and 2. Left 45% is deep obsidian twilight framing weathered gothic "
+            "cathedral masonry in calm, low-contrast shadow ideal for left-aligned menu typography. "
+            "Right 55% opens into a dramatic misty horizon blending frost-lit Ogham pine silhouettes "
+            "and distant golden Vastiri desert temple spires under a storm-lit sky with subtle "
+            "drifting golden embers. Painterly studio concept art, zero text, zero logos, zero "
+            "characters, zero UI elements."
+        ),
+    ),
 ]
 
 
 def generate_image(prompt: str, out_path: Path, keys: list) -> None:
+    if out_path.exists() and out_path.stat().st_size > 20000:
+        print(f"[SKIP] {out_path.name} already exists ({out_path.stat().st_size:,} bytes)")
+        return
     models = ["gemini-3.1-flash-image", "gemini-nano-banana-3", "gemini-3-pro-image"]
     payload = {
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],

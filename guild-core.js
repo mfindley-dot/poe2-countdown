@@ -334,7 +334,8 @@
 
       const ico = (name) => (global.GuildIcons ? global.GuildIcons.svg(name) : "");
       const navLinks = [
-        { id: "index", href: "index.html", label: `${ico("compass")} Hall & Barcade` },
+        { id: "index", href: "index.html", label: `${ico("compass")} Guild Hall` },
+        { id: "play", href: "play.html", label: `${ico("sword")} Play Game` },
         { id: "room", href: handle ? `room.html?user=${encodeURIComponent(handle)}` : "room.html", label: `${ico("door")} Chambers` },
         { id: "vault", href: "vault.html", label: `${ico("vault")} Guild Vault` },
         { id: "admin", href: "admin.html", label: `${ico("cog")} Admin` }
