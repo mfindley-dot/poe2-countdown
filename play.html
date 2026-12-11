@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Cinzel:wght@500;700;800&family=Inter:wght@300;400;600;700&family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=7.0">
+  <link rel="stylesheet" href="style.css?v=8.0">
 </head>
 <body class="game-portal-body">
 
@@ -91,6 +91,18 @@
             <div class="xp-bar" id="gameXpBar"></div>
             <span class="bar-text" id="gameXpText">XP: Level 1 (0%)</span>
           </div>
+          <!-- 2P Co-Op Ally Status Card (hidden in Solo) -->
+          <div id="coopAllyHud" class="coop-ally-hud hidden">
+            <div class="coop-ally-top">
+              <span id="coopAllyName" class="coop-ally-name">ALLY</span>
+              <span id="coopAllyStatusBadge" class="coop-ally-badge">ONLINE</span>
+              <span id="coopAllyPing" class="coop-ally-ping">--ms</span>
+            </div>
+            <div class="coop-ally-hp-track">
+              <div id="coopAllyHealthBar" class="coop-ally-hp-fill" style="width:100%;"></div>
+              <span id="coopAllyHealthText" class="coop-ally-hp-text">100/100</span>
+            </div>
+          </div>
         </div>
 
         <div class="hud-center-actions" style="pointer-events:auto !important;display:flex;gap:6px;align-items:center;justify-content:center;flex-wrap:wrap;z-index:100;">
@@ -168,6 +180,11 @@
                 <span data-guild-icon="sword"></span>
                 <span>PLAY CAMPAIGN</span>
               </button>
+              <button type="button" class="aaa-menu-btn aaa-menu-coop" id="btnMenuCoop">
+                <span class="aaa-menu-bar"></span>
+                <span data-guild-icon="user"></span>
+                <span>CO-OP MULTIPLAYER (2P)</span>
+              </button>
               <button type="button" class="aaa-menu-btn" id="btnMenuArmory">
                 <span class="aaa-menu-bar"></span>
                 <span data-guild-icon="shield"></span>
@@ -244,6 +261,94 @@
               <div class="aaa-hero-skills" id="menuHeroSkills"></div>
               <div class="hidden" id="classKitPreview"></div>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2-Player Co-Op Expedition Lobby Modal (#coopLobbyModal) -->
+      <div id="coopLobbyModal" class="coop-lobby-modal hidden" role="dialog" aria-modal="true" aria-labelledby="coopLobbyTitle">
+        <div class="coop-lobby-card">
+          <div class="coop-lobby-header">
+            <div>
+              <div class="coop-lobby-eyebrow">DUO EXPEDITION &bull; SCALED FOR 2 EXILES</div>
+              <h3 id="coopLobbyTitle" class="coop-lobby-title">2-PLAYER CO-OP LOBBY</h3>
+              <p class="coop-lobby-sub">Generate a room code to host a guildmate, or join an active room. Bosses track aggro and telegraph anti-snipe strikes on distant players.</p>
+            </div>
+            <button id="btnCloseCoopLobby" type="button" class="portal-close-x" aria-label="Close Co-Op Lobby">&times;</button>
+          </div>
+
+          <!-- Step 1: Host or Join Entry View -->
+          <div id="coopEntryView" class="coop-entry-grid">
+            <div class="coop-entry-pane">
+              <div class="coop-pane-kicker">HOST A 2P RUN</div>
+              <h4 class="coop-pane-title">Create Room Code</h4>
+              <p class="coop-pane-desc">Spin up a private 2-player session with your selected Act &amp; Waystone tier. Share the 4-character code with a guildmate.</p>
+              <button id="btnCoopHostRoom" type="button" class="gothic-btn border-gold coop-action-btn">CREATE ROOM CODE</button>
+            </div>
+            <div class="coop-entry-pane">
+              <div class="coop-pane-kicker">JOIN A GUILDMATE</div>
+              <h4 class="coop-pane-title">Enter Room Code</h4>
+              <p class="coop-pane-desc">Enter the room code from your Host (e.g. <code>GLG-7K2M</code> or <code>7K2M</code>) to drop into their expedition lobby.</p>
+              <div class="coop-join-row">
+                <input type="text" id="inputCoopRoomCode" class="coop-code-input" placeholder="GLG-XXXX" maxlength="10" autocomplete="off" spellcheck="false" />
+                <button id="btnCoopJoinRoom" type="button" class="gothic-btn border-gold coop-join-btn">JOIN</button>
+              </div>
+            </div>
+          </div>
+          <div id="coopEntryStatus" class="coop-status-line"></div>
+
+          <!-- Step 2: Active Room View -->
+          <div id="coopRoomView" class="coop-room-view hidden">
+            <div class="coop-code-banner">
+              <div>
+                <span class="coop-code-label">ROOM CODE</span>
+                <span id="coopRoomCodeDisplay" class="coop-code-value">GLG-XXXX</span>
+              </div>
+              <div class="coop-code-actions">
+                <span id="coopRoomPingBadge" class="coop-ping-pill">CONNECTING...</span>
+                <button id="btnCopyRoomCode" type="button" class="gothic-btn border-gold coop-copy-btn">COPY CODE</button>
+              </div>
+            </div>
+
+            <div class="coop-slots-grid">
+              <div id="coopSlotHost" class="coop-slot-card"></div>
+              <div id="coopSlotGuest" class="coop-slot-card"></div>
+            </div>
+
+            <div class="coop-class-bar">
+              <span class="coop-config-label">YOUR CLASS:</span>
+              <button type="button" class="coop-class-pill active" data-coop-class="Shadow">SHADOW</button>
+              <button type="button" class="coop-class-pill" data-coop-class="Ranger">RANGER</button>
+              <button type="button" class="coop-class-pill" data-coop-class="Witch">WITCH</button>
+            </div>
+
+            <div id="coopHostConfigRow" class="coop-host-config">
+              <div class="coop-config-group">
+                <span class="coop-config-label">ACT:</span>
+                <button type="button" class="waystone-pill active" data-coop-act="1">I: OGHAM</button>
+                <button type="button" class="waystone-pill" data-coop-act="2">II: VASTIRI</button>
+              </div>
+              <div class="coop-config-group">
+                <span class="coop-config-label">WAYSTONE:</span>
+                <button type="button" class="waystone-pill active" data-coop-tier="1">T1</button>
+                <button type="button" class="waystone-pill" data-coop-tier="2">T2</button>
+                <button type="button" class="waystone-pill" data-coop-tier="3">T3</button>
+                <button type="button" class="waystone-pill" data-coop-tier="4">T4</button>
+                <button type="button" class="waystone-pill" data-coop-tier="5">T5</button>
+              </div>
+              <label class="aaa-cutscene-toggle">
+                <input type="checkbox" id="chkCoopCutscenes" checked> Cutscenes
+              </label>
+            </div>
+
+            <div id="coopGuestConfigReadout" class="coop-guest-readout hidden"></div>
+
+            <div class="coop-room-footer">
+              <button id="btnCoopLaunchRun" type="button" class="gothic-btn border-gold coop-launch-btn" disabled>WAITING FOR ALLY...</button>
+              <button id="btnCoopToggleReady" type="button" class="gothic-btn border-gold coop-ready-btn hidden">MARK READY</button>
+              <button id="btnCoopLeaveRoom" type="button" class="gothic-btn coop-leave-btn">LEAVE ROOM</button>
+            </div>
+            <div id="coopRoomStatus" class="coop-status-line"></div>
           </div>
         </div>
       </div>
@@ -437,8 +542,9 @@
   <script src="armory-ui.js?v=7.0"></script>
   <script src="cutscene-engine.js?v=7.0"></script>
   <script src="engine-25d.js?v=7.0"></script>
-  <script src="game-menu-ui.js?v=7.0"></script>
-  <script src="game.js?v=7.0"></script>
+  <script src="coop-net.js?v=8.0"></script>
+  <script src="game-menu-ui.js?v=8.0"></script>
+  <script src="game.js?v=8.0"></script>
 
   <script>
     function toggleLoginDrawer(show) {

@@ -344,8 +344,17 @@
     });
   }
 
+  function forceClose() {
+    const skipBtn = document.getElementById("btnCutsceneSkip");
+    const overlay = document.getElementById("hadesCutsceneOverlay");
+    if (overlay && !overlay.classList.contains("hidden") && skipBtn) {
+      skipBtn.click();
+    }
+  }
+
   global.GLGCutscene = {
     play,
+    forceClose,
     buildSceneLines,
     PORTRAITS
   };

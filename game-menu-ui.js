@@ -274,6 +274,329 @@
     window.addEventListener("glgClassSelected", (e) => {
       if (e && e.detail && e.detail.heroClass) {
         updateShowcaseUI(e.detail.heroClass);
+        syncCoopClassPills(e.detail.heroClass);
+        if (global.GLGCoop && global.GLGCoop.isActive && !global.GLGCoop.inGame) {
+          global.GLGCoop.updateLobbyMe(getLocalCoopMeta());
+        }
+      }
+    });
+  }
+
+  let coopLocalReady = false;
+  let coopHostConfig = { act: 1, waystoneTier: 1, cutscenesEnabled: true };
+
+  function escapeCoopHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function getLocalCoopMeta() {
+    const handle = (global.GuildCore && global.GuildCore.auth && global.GuildCore.auth.getLoggedInUser()) ||
+      localStorage.getItem("loggedInUser") ||
+      "Exile";
+    const eqWpn = global.GLG_ARMORY_BRIDGE && typeof global.GLG_ARMORY_BRIDGE.getEquippedWeapon === "function"
+      ? global.GLG_ARMORY_BRIDGE.getEquippedWeapon()
+      : null;
+    const bonuses = global.GLG_ARMORY_BRIDGE && typeof global.GLG_ARMORY_BRIDGE.getEquippedWeaponBonuses === "function"
+      ? global.GLG_ARMORY_BRIDGE.getEquippedWeaponBonuses()
+      : {};
+    const prof = global.GLG_ARMORY_BRIDGE && typeof global.GLG_ARMORY_BRIDGE.getSyncProfile === "function"
+      ? global.GLG_ARMORY_BRIDGE.getSyncProfile()
+      : null;
+
+    return {
+      handle,
+      heroClass: activeClass,
+      weaponName: eqWpn ? eqWpn.name : "Starter",
+      weaponBonuses: bonuses || {},
+      faction: (prof && prof.faction) || "Ezomyte",
+      ready: coopLocalReady,
+      act: coopHostConfig.act,
+      waystoneTier: coopHostConfig.waystoneTier,
+      cutscenesEnabled: coopHostConfig.cutscenesEnabled,
+    };
+  }
+
+  function syncCoopClassPills(heroClass) {
+    document.querySelectorAll(".coop-class-pill").forEach((b) => {
+      b.classList.toggle("active", b.getAttribute("data-coop-class") === heroClass);
+    });
+  }
+
+  function renderCoopLobby(lobby) {
+    const entryView = document.getElementById("coopEntryView");
+    const roomView = document.getElementById("coopRoomView");
+    const codeDisplay = document.getElementById("coopRoomCodeDisplay");
+    const slotHost = document.getElementById("coopSlotHost");
+    const slotGuest = document.getElementById("coopSlotGuest");
+    const hostCfgRow = document.getElementById("coopHostConfigRow");
+    const guestReadout = document.getElementById("coopGuestConfigReadout");
+    const btnLaunch = document.getElementById("btnCoopLaunchRun");
+    const btnReady = document.getElementById("btnCoopToggleReady");
+    const btnLeave = document.getElementById("btnCoopLeaveRoom");
+    const roomStatus = document.getElementById("coopRoomStatus");
+
+    if (!lobby || !global.GLGCoop || !global.GLGCoop.isActive) {
+      if (entryView) entryView.classList.remove("hidden");
+      if (roomView) roomView.classList.add("hidden");
+      return;
+    }
+
+    if (entryView) entryView.classList.add("hidden");
+    if (roomView) roomView.classList.remove("hidden");
+    if (codeDisplay) codeDisplay.textContent = lobby.code || global.GLGCoop.roomCode;
+
+    const isHost = global.GLGCoop.role === "host";
+    if (lobby.config) {
+      coopHostConfig = { ...coopHostConfig, ...lobby.config };
+    }
+
+    if (slotHost && lobby.host) {
+      slotHost.className = "coop-slot-card";
+      slotHost.innerHTML = `
+        <div class="coop-slot-top">
+          <span class="coop-slot-role">PLAYER 1 &bull; HOST</span>
+          <span class="coop-ready-tag">READY</span>
+        </div>
+        <div class="coop-slot-handle">${escapeCoopHtml(lobby.host.handle)}</div>
+        <div class="coop-slot-meta">${escapeCoopHtml(lobby.host.heroClass)} &bull; ${escapeCoopHtml(lobby.host.weaponName || "Starter")}</div>
+      `;
+    }
+
+    if (slotGuest) {
+      if (lobby.guest) {
+        slotGuest.className = "coop-slot-card";
+        const rTag = lobby.guest.ready
+          ? `<span class="coop-ready-tag">READY</span>`
+          : `<span class="coop-ready-tag not-ready">NOT READY</span>`;
+        slotGuest.innerHTML = `
+          <div class="coop-slot-top">
+            <span class="coop-slot-role">PLAYER 2 &bull; ALLY</span>
+            ${rTag}
+          </div>
+          <div class="coop-slot-handle">${escapeCoopHtml(lobby.guest.handle)}</div>
+          <div class="coop-slot-meta">${escapeCoopHtml(lobby.guest.heroClass)} &bull; ${escapeCoopHtml(lobby.guest.weaponName || "Starter")}</div>
+        `;
+      } else {
+        slotGuest.className = "coop-slot-card is-empty";
+        slotGuest.textContent = "Waiting for guildmate to join with room code...";
+      }
+    }
+
+    if (hostCfgRow) hostCfgRow.classList.toggle("hidden", !isHost);
+    if (guestReadout) {
+      guestReadout.classList.toggle("hidden", isHost);
+      if (!isHost && lobby.config) {
+        guestReadout.textContent = `EXPEDITION CONFIG: Act ${lobby.config.act === 2 ? "II (Vastiri)" : "I (Ogham)"} • Waystone T${lobby.config.waystoneTier || 1} • Cutscenes ${lobby.config.cutscenesEnabled ? "ON" : "OFF"}`;
+      }
+    }
+
+    if (btnLaunch) {
+      btnLaunch.classList.toggle("hidden", !isHost);
+      const hasGuest = Boolean(lobby.guest);
+      btnLaunch.disabled = !hasGuest;
+      btnLaunch.textContent = !hasGuest
+        ? "WAITING FOR ALLY..."
+        : lobby.guest.ready
+          ? "LAUNCH 2P EXPEDITION"
+          : "LAUNCH 2P (ALLY NOT READY)";
+    }
+
+    if (btnReady) {
+      btnReady.classList.toggle("hidden", isHost);
+      btnReady.textContent = coopLocalReady ? "READY ✓ (CLICK TO UNREADY)" : "MARK READY";
+    }
+
+    if (btnLeave) {
+      btnLeave.textContent = isHost ? "CLOSE ROOM" : "LEAVE ROOM";
+    }
+
+    if (roomStatus) {
+      if (isHost) {
+        roomStatus.textContent = lobby.guest
+          ? (lobby.guest.ready ? "Both exiles ready! Click Launch to enter Wraeclast." : "Ally connected! Waiting for them to mark ready (or launch now).")
+          : "Share your room code with a guildmate.";
+      } else {
+        roomStatus.textContent = coopLocalReady
+          ? "Ready! Waiting for Host to launch the expedition..."
+          : "Choose your class and click Mark Ready.";
+      }
+    }
+  }
+
+  function initCoopLobbyUI() {
+    const modal = document.getElementById("coopLobbyModal");
+    const btnOpen = document.getElementById("btnMenuCoop");
+    const btnClose = document.getElementById("btnCloseCoopLobby");
+    const btnHost = document.getElementById("btnCoopHostRoom");
+    const btnJoin = document.getElementById("btnCoopJoinRoom");
+    const inputCode = document.getElementById("inputCoopRoomCode");
+    const entryStatus = document.getElementById("coopEntryStatus");
+    const btnCopy = document.getElementById("btnCopyRoomCode");
+    const btnLaunch = document.getElementById("btnCoopLaunchRun");
+    const btnReady = document.getElementById("btnCoopToggleReady");
+    const btnLeave = document.getElementById("btnCoopLeaveRoom");
+    const pingBadge = document.getElementById("coopRoomPingBadge");
+    const chkCutscenes = document.getElementById("chkCoopCutscenes");
+
+    if (!modal || !global.GLGCoop) return;
+
+    function openModal() {
+      modal.classList.remove("hidden");
+      if (entryStatus) entryStatus.textContent = "";
+      syncCoopClassPills(activeClass);
+      renderCoopLobby(global.GLGCoop.lobby);
+    }
+
+    function closeModal() {
+      modal.classList.add("hidden");
+    }
+
+    if (btnOpen) btnOpen.addEventListener("click", openModal);
+    if (btnClose) btnClose.addEventListener("click", closeModal);
+
+    if (btnHost) {
+      btnHost.addEventListener("click", async () => {
+        if (entryStatus) entryStatus.textContent = "Connecting to guild relay & generating room code...";
+        btnHost.disabled = true;
+        try {
+          coopLocalReady = true;
+          await global.GLGCoop.hostRoom(getLocalCoopMeta());
+          if (entryStatus) entryStatus.textContent = "";
+        } catch (err) {
+          if (entryStatus) entryStatus.textContent = err.message || "Could not create room.";
+        } finally {
+          btnHost.disabled = false;
+        }
+      });
+    }
+
+    async function doJoin() {
+      const raw = inputCode ? inputCode.value.trim() : "";
+      if (!raw) {
+        if (entryStatus) entryStatus.textContent = "Enter a room code (e.g. GLG-7K2M).";
+        return;
+      }
+      if (entryStatus) entryStatus.textContent = `Joining room ${raw.toUpperCase()}...`;
+      if (btnJoin) btnJoin.disabled = true;
+      try {
+        coopLocalReady = false;
+        await global.GLGCoop.joinRoom(raw, getLocalCoopMeta());
+      } catch (err) {
+        if (entryStatus) entryStatus.textContent = err.message || "Could not join room.";
+      } finally {
+        if (btnJoin) btnJoin.disabled = false;
+      }
+    }
+
+    if (btnJoin) btnJoin.addEventListener("click", doJoin);
+    if (inputCode) {
+      inputCode.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") doJoin();
+      });
+    }
+
+    if (btnCopy) {
+      btnCopy.addEventListener("click", () => {
+        const code = global.GLGCoop.roomCode;
+        if (!code) return;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(code).catch(() => {});
+        }
+        btnCopy.textContent = "COPIED!";
+        setTimeout(() => { btnCopy.textContent = "COPY CODE"; }, 1400);
+      });
+    }
+
+    document.querySelectorAll(".coop-class-pill").forEach((pill) => {
+      pill.addEventListener("click", () => {
+        const cls = pill.getAttribute("data-coop-class");
+        if (!cls) return;
+        if (typeof global.GLG_SET_CLASS === "function") {
+          global.GLG_SET_CLASS(cls);
+        } else {
+          updateShowcaseUI(cls);
+          syncCoopClassPills(cls);
+        }
+      });
+    });
+
+    document.querySelectorAll("[data-coop-act]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("[data-coop-act]").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        coopHostConfig.act = parseInt(btn.getAttribute("data-coop-act") || "1", 10) === 2 ? 2 : 1;
+        if (global.GLGCoop.role === "host") global.GLGCoop.updateLobbyMe(getLocalCoopMeta());
+      });
+    });
+
+    document.querySelectorAll("[data-coop-tier]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("[data-coop-tier]").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        coopHostConfig.waystoneTier = Math.max(1, Math.min(5, parseInt(btn.getAttribute("data-coop-tier") || "1", 10)));
+        if (global.GLGCoop.role === "host") global.GLGCoop.updateLobbyMe(getLocalCoopMeta());
+      });
+    });
+
+    if (chkCutscenes) {
+      chkCutscenes.addEventListener("change", () => {
+        coopHostConfig.cutscenesEnabled = chkCutscenes.checked;
+        if (global.GLGCoop.role === "host") global.GLGCoop.updateLobbyMe(getLocalCoopMeta());
+      });
+    }
+
+    if (btnReady) {
+      btnReady.addEventListener("click", () => {
+        coopLocalReady = !coopLocalReady;
+        global.GLGCoop.updateLobbyMe(getLocalCoopMeta());
+      });
+    }
+
+    if (btnLaunch) {
+      btnLaunch.addEventListener("click", () => {
+        if (global.GLGCoop.role !== "host") return;
+        global.GLGCoop.startCoopRun(coopHostConfig);
+      });
+    }
+
+    if (btnLeave) {
+      btnLeave.addEventListener("click", () => {
+        global.GLGCoop.leaveRoom();
+        coopLocalReady = false;
+        renderCoopLobby(null);
+      });
+    }
+
+    global.GLGCoop.on("lobbyUpdate", (lobby) => {
+      if (entryStatus) entryStatus.textContent = "";
+      renderCoopLobby(lobby);
+    });
+
+    global.GLGCoop.on("roomError", ({ message }) => {
+      if (entryStatus) entryStatus.textContent = message || "Room error.";
+    });
+
+    global.GLGCoop.on("ping", ({ pingMs }) => {
+      if (pingBadge) pingBadge.textContent = `PING ${pingMs}ms`;
+      const hudPing = document.getElementById("coopAllyPing");
+      if (hudPing) hudPing.textContent = `${pingMs}ms`;
+    });
+
+    global.GLGCoop.on("peerLeft", ({ role, reason }) => {
+      if (role === "host" && !global.GLGCoop.inGame) {
+        renderCoopLobby(null);
+        if (entryStatus) entryStatus.textContent = reason || "Host closed the room.";
+      }
+    });
+
+    global.GLGCoop.on("gameStart", (payload) => {
+      closeModal();
+      if (typeof global.GLG_START_COOP_RUN === "function") {
+        global.GLG_START_COOP_RUN(payload);
       }
     });
   }
@@ -284,6 +607,7 @@
     startMenuSpritePreviewLoop();
     initStashDrawer();
     bindMenuInteractions();
+    initCoopLobbyUI();
   }
 
   if (document.readyState === "loading") {

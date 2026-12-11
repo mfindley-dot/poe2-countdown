@@ -646,6 +646,10 @@ function updateActiveStashTabHighlight() {
 // ==========================================================================
 
 let player = {
+  id: "p1",
+  handle: "Host",
+  isDowned: false,
+  reviveProgress: 0,
   x: 320,
   y: 200,
   vx: 0,
@@ -732,34 +736,176 @@ const keys = {
   ArrowUp: false, ArrowLeft: false, ArrowDown: false, ArrowRight: false
 };
 
-function applyEquippedWeaponAndFactionBonuses() {
-  const bonuses = (window.GLG_ARMORY_BRIDGE && window.GLG_ARMORY_BRIDGE.getEquippedWeaponBonuses()) || {};
-  const prof = window.GLG_ARMORY_BRIDGE ? window.GLG_ARMORY_BRIDGE.getSyncProfile() : null;
-  const faction = prof ? prof.faction : "Ezomyte";
-
+function applyWeaponAndFactionBonusesTo(target, bonuses = {}, faction = "Ezomyte") {
   let dmgMult = 1 + (bonuses.dmgPct || 0) / 100 + (faction === "Karui" ? 0.05 : 0);
   let spdMult = 1 + (bonuses.moveSpdPct || 0) / 100 + (faction === "Maraketh" ? 0.04 : 0);
   let atkMult = 1 + (bonuses.atkSpdPct || 0) / 100;
 
-  player.damage = Math.max(4, Math.round(player.damage * dmgMult * 10) / 10);
-  player.speed = Math.round(player.speed * spdMult * 100) / 100;
-  player.shotCooldown = Math.max(120, Math.round(player.shotCooldown / atkMult));
-  player.maxHp += (bonuses.flatHp || 0) + (faction === "Ezomyte" ? 10 : 0);
-  player.hp = player.maxHp;
-  player.maxEs += (bonuses.flatEs || 0) + (faction === "Ezomyte" ? 8 : 0);
-  player.es = player.maxEs;
-  player.critChance = Math.min(0.75, player.critChance + (bonuses.critChance || 0) / 100 + (faction === "Maraketh" ? 0.05 : 0));
-  player.critMult += (bonuses.critMult || 0) / 100;
-  player.poisonBonusPct = (bonuses.poisonDmgPct || 0);
-  player.aoeScale = 1 + (bonuses.aoePct || 0) / 100;
-  player.rarityBonus = bonuses.rarityPct || 0;
-  player.cdrMult = Math.max(0.75, 1 - (bonuses.cdrPct || 0) / 100);
-  player.rollCooldown = Math.round(1000 * player.cdrMult);
-  player.extraProjectiles = bonuses.extraProjectiles || 0;
-  player.extraPierce = bonuses.pierceBonus || 0;
-  player.extraChain = bonuses.chainBonus || 0;
-  player.extraTraps = bonuses.extraTraps || 0;
+  target.damage = Math.max(4, Math.round(target.damage * dmgMult * 10) / 10);
+  target.speed = Math.round(target.speed * spdMult * 100) / 100;
+  target.shotCooldown = Math.max(120, Math.round(target.shotCooldown / atkMult));
+  target.maxHp += (bonuses.flatHp || 0) + (faction === "Ezomyte" ? 10 : 0);
+  target.hp = target.maxHp;
+  target.maxEs += (bonuses.flatEs || 0) + (faction === "Ezomyte" ? 8 : 0);
+  target.es = target.maxEs;
+  target.critChance = Math.min(0.75, target.critChance + (bonuses.critChance || 0) / 100 + (faction === "Maraketh" ? 0.05 : 0));
+  target.critMult += (bonuses.critMult || 0) / 100;
+  target.poisonBonusPct = (bonuses.poisonDmgPct || 0);
+  target.aoeScale = 1 + (bonuses.aoePct || 0) / 100;
+  target.rarityBonus = bonuses.rarityPct || 0;
+  target.cdrMult = Math.max(0.75, 1 - (bonuses.cdrPct || 0) / 100);
+  target.rollCooldown = Math.round(1000 * target.cdrMult);
+  target.extraProjectiles = bonuses.extraProjectiles || 0;
+  target.extraPierce = bonuses.pierceBonus || 0;
+  target.extraChain = bonuses.chainBonus || 0;
+  target.extraTraps = bonuses.extraTraps || 0;
 }
+
+function applyEquippedWeaponAndFactionBonuses() {
+  const bonuses = (window.GLG_ARMORY_BRIDGE && window.GLG_ARMORY_BRIDGE.getEquippedWeaponBonuses()) || {};
+  const prof = window.GLG_ARMORY_BRIDGE ? window.GLG_ARMORY_BRIDGE.getSyncProfile() : null;
+  const faction = prof ? prof.faction : "Ezomyte";
+  applyWeaponAndFactionBonusesTo(player, bonuses, faction);
+}
+
+function configurePlayerClassStats(target, className, bonuses = {}, faction = "Ezomyte") {
+  const cls = ["Shadow", "Witch", "Ranger"].includes(className) ? className : "Shadow";
+  target.class = cls;
+  if (cls === "Shadow") {
+    target.maxHp = 95; target.hp = 95; target.maxEs = 20; target.es = 20;
+    target.speed = 3.45; target.damage = 8.5; target.shotCooldown = 300;
+    target.critChance = 0.22; target.critMult = 2.0;
+  } else if (cls === "Witch") {
+    target.maxHp = 85; target.hp = 85; target.maxEs = 35; target.es = 35;
+    target.speed = 2.85; target.damage = 10; target.shotCooldown = 390;
+    target.critChance = 0.14; target.critMult = 1.75;
+  } else {
+    target.maxHp = 100; target.hp = 100; target.maxEs = 10; target.es = 10;
+    target.speed = 3.15; target.damage = 7; target.shotCooldown = 270;
+    target.critChance = 0.15; target.critMult = 1.8;
+  }
+  applyWeaponAndFactionBonusesTo(target, bonuses, faction);
+}
+
+function createPlayer2Entity(meta = {}) {
+  const p2 = {
+    id: "p2",
+    handle: meta.handle || "Ally",
+    connected: true,
+    isDowned: false,
+    reviveProgress: 0,
+    x: canvas.width / 2 + 72,
+    y: 600,
+    vx: 0,
+    vy: 0,
+    speed: 3.15,
+    radius: 22,
+    class: meta.heroClass || "Ranger",
+    ascendancy: null,
+    hp: 100,
+    maxHp: 100,
+    es: 10,
+    maxEs: 10,
+    esRechargeTimer: 0,
+    level: 1,
+    xp: 0,
+    maxXp: 28,
+    lastShotTime: 0,
+    shotCooldown: 280,
+    damage: 7,
+    critChance: 0.15,
+    critMult: 1.8,
+    poisonBonusPct: 0,
+    aoeScale: 1.0,
+    pickupRadius: 135,
+    rarityBonus: 0,
+    extraProjectiles: 0,
+    extraPierce: 0,
+    extraChain: 0,
+    cdrMult: 1.0,
+    invulnTimer: 0,
+    facingRight: true,
+    dir4: "S",
+    lastDamageTime: 0,
+    frozen: false,
+    freezeTimer: 0,
+    slowStacks: 0,
+    slowTimer: 0,
+    poisonRemaining: 0,
+    skills: { bladeVortex: 0, lightningConduit: 0, frostNova: 0, trapChain: 0, heraldOfPlague: 0, vampiricLeech: 0 },
+    bladeVortexAngle: 0,
+    lastConduitTime: 0,
+    lastFrostNovaTime: 0,
+    lastAutoTrapTime: 0,
+    stealthTimer: 0,
+    darkness: 0,
+    maxDarkness: 30,
+    lastShroudTime: 0,
+    shroudCooldown: 5500,
+    extraTraps: 0,
+    maxShades: 1,
+    lastNovaTime: 0,
+    novaCooldown: 4500,
+    isRolling: false,
+    rollTimer: 0,
+    rollDuration: 14,
+    rollVx: 0,
+    rollVy: 0,
+    lastRollTime: 0,
+    rollCooldown: 1000,
+    rollSpeedMultiplier: 1.95,
+    lastSpreadshotTime: 0,
+    spreadshotCooldown: 1500,
+    input: { mx: 0, my: 0, aimX: 800, aimY: 450, aimMode: "auto", rollQueued: false, skillQueued: false }
+  };
+  configurePlayerClassStats(p2, meta.heroClass || "Ranger", meta.weaponBonuses || {}, meta.faction || "Ezomyte");
+  return p2;
+}
+
+// ==========================================================================
+// 2.5 2-PLAYER CO-OP RUNTIME STATE
+// ==========================================================================
+let coopMode = false;
+let coopRole = null; // "host" | "guest" | null
+let coopPartnerHandle = "";
+let player2 = null;
+let nextEnemyId = 1;
+let sniperTelegraphs = [];
+let lastSnapSendTime = 0;
+let lastInputSendTime = 0;
+let guestBossHud = null;
+let guestPickedUpgrade = false;
+let coopLevelUpState = {
+  active: false,
+  p1Picked: false,
+  p2Picked: false,
+  p1Choice: null,
+  p2Choice: null,
+  p2Choices: [],
+  deadline: 0
+};
+
+function isCoopActive() {
+  return Boolean(coopMode && player2 && player2.connected);
+}
+function getActivePlayers() {
+  return isCoopActive() ? [player, player2] : [player];
+}
+function getAlivePlayers() {
+  return getActivePlayers().filter(p => p && !p.isDowned && p.hp > 0);
+}
+function getLocalPlayer() {
+  return (coopMode && coopRole === "guest" && player2) ? player2 : player;
+}
+function getAllyPlayer() {
+  return (coopMode && coopRole === "guest") ? player : player2;
+}
+
+window.GLG_SET_CLASS = function (cls) {
+  if (cls === "Shadow") setShadowClass();
+  else if (cls === "Witch") setWitchClass();
+  else setRangerClass();
+};
 
 function updateClassSelectionUI(selectedClass) {
   const btnShadow = document.getElementById("btnSelectShadow");
@@ -889,12 +1035,18 @@ async function playCampaignCutscene(sceneId) {
   cutscenePlaying = true;
   keys.w = keys.a = keys.s = keys.d = false;
   keys.ArrowUp = keys.ArrowDown = keys.ArrowLeft = keys.ArrowRight = false;
+  if (coopMode && coopRole === "host" && window.GLGCoop) {
+    window.GLGCoop.sendEvent({ kind: "CUTSCENE_START", sceneId });
+  }
   try {
-    await window.GLGCutscene.play(sceneId, { heroClass: player.class });
+    await window.GLGCutscene.play(sceneId, { heroClass: getLocalPlayer().class });
   } catch (err) {
     console.warn("[Cutscene] Skipped due to error:", err);
   }
   cutscenePlaying = false;
+  if (coopMode && coopRole === "host" && window.GLGCoop) {
+    window.GLGCoop.sendEvent({ kind: "CUTSCENE_END", sceneId });
+  }
   lastFrameTime = performance.now();
   lastWaveSpawnTime = Date.now();
 }
@@ -932,6 +1084,20 @@ function syncBossHudBanner() {
   }
   const banner = document.getElementById("bossHudBanner");
   if (!banner) return;
+  if (coopMode && coopRole === "guest") {
+    if (guestBossHud && currentGameState === GameState.PLAY) {
+      banner.classList.remove("hidden");
+      const nameEl = document.getElementById("bossHudName");
+      const phaseEl = document.getElementById("bossHudPhase");
+      const fillEl = document.getElementById("bossHudBarFill");
+      if (nameEl) nameEl.textContent = guestBossHud.name || "WRAECLAST BOSS";
+      if (phaseEl) phaseEl.textContent = guestBossHud.phase || "PHASE 1";
+      if (fillEl) fillEl.style.width = `${Math.max(0, Math.min(100, (guestBossHud.ratio || 0) * 100)).toFixed(1)}%`;
+    } else {
+      banner.classList.add("hidden");
+    }
+    return;
+  }
   const boss = activeBossEntity || activeApeBoss;
   if (boss && boss.active && !boss.isDead && boss.hp > 0 && currentGameState === GameState.PLAY) {
     banner.classList.remove("hidden");
@@ -939,7 +1105,12 @@ function syncBossHudBanner() {
     const phaseEl = document.getElementById("bossHudPhase");
     const fillEl = document.getElementById("bossHudBarFill");
     if (nameEl) nameEl.textContent = boss.bossTitle || "WRAECLAST BOSS";
-    if (phaseEl) phaseEl.textContent = boss.bossPhaseLabel || (boss.enraged ? "PHASE 2" : "PHASE 1");
+    let phaseText = boss.bossPhaseLabel || (boss.enraged ? "PHASE 2" : "PHASE 1");
+    if (isCoopActive() && boss.primaryTargetId) {
+      const tName = boss.primaryTargetId === "p2" ? (player2.handle || "P2") : (player.handle || "P1");
+      phaseText += ` • AGGRO: ${tName.toUpperCase()}`;
+    }
+    if (phaseEl) phaseEl.textContent = phaseText;
     if (fillEl) {
       const ratio = boss.introActive ? (boss.introHPProgress || 0) : (boss.hp / Math.max(1, boss.maxHp));
       fillEl.style.width = `${Math.max(0, Math.min(100, ratio * 100)).toFixed(1)}%`;
@@ -974,6 +1145,7 @@ class GameProjectile {
     this.piercing = opts.pierceCount !== undefined ? opts.pierceCount > 0 : !isSpark;
     this.pierceCount = opts.pierceCount !== undefined ? opts.pierceCount : (isSpark ? 0 : 2);
     this.chainCount = opts.chainCount !== undefined ? opts.chainCount : (isSpark ? 1 : 0);
+    this.ownerId = opts.ownerId || "p1";
     this.hitEnemyIds = new Set();
   }
 
@@ -1091,8 +1263,124 @@ class GameProjectile {
 // Enemy Class
 const ELITE_MODIFIERS = ["Hasted", "Armoured", "Frostweaver", "Soul Eater", "Wealthy"];
 
+function resolveEnemyTarget(e) {
+  let targetPlayer = player;
+  let secondaryPlayer = null;
+  const alive = getAlivePlayers();
+
+  if (alive.length === 1) {
+    targetPlayer = alive[0];
+  } else if (alive.length >= 2) {
+    const p1 = alive[0];
+    const p2 = alive[1];
+    if (e.isBoss) {
+      e.aggro.p1 = (e.aggro.p1 || 0) * Math.max(0, 1 - 0.12 * dtSeconds);
+      e.aggro.p2 = (e.aggro.p2 || 0) * Math.max(0, 1 - 0.12 * dtSeconds);
+      const d1 = Math.hypot(p1.x - e.x, p1.y - e.y);
+      const d2 = Math.hypot(p2.x - e.x, p2.y - e.y);
+      const s1 = ((e.aggro.p1 || 0) + Math.max(0, 340 - d1) * 0.14) * (p1.stealthTimer > 0 ? 0.35 : 1.0);
+      const s2 = ((e.aggro.p2 || 0) + Math.max(0, 340 - d2) * 0.14) * (p2.stealthTimer > 0 ? 0.35 : 1.0);
+
+      if (e.primaryTargetId !== "p2" && s2 > s1 * 1.15) {
+        e.primaryTargetId = "p2";
+      } else if (e.primaryTargetId === "p2" && s1 > s2 * 1.15) {
+        e.primaryTargetId = "p1";
+      }
+      targetPlayer = e.primaryTargetId === "p2" ? p2 : p1;
+      secondaryPlayer = targetPlayer === p1 ? p2 : p1;
+    } else {
+      const p1Hidden = p1.stealthTimer > 0 && Math.hypot(p1.x - e.x, p1.y - e.y) > 105;
+      const p2Hidden = p2.stealthTimer > 0 && Math.hypot(p2.x - e.x, p2.y - e.y) > 105;
+      if (p1Hidden && !p2Hidden) {
+        targetPlayer = p2;
+      } else if (p2Hidden && !p1Hidden) {
+        targetPlayer = p1;
+      } else {
+        const d1 = Math.hypot(p1.x - e.x, p1.y - e.y);
+        const d2 = Math.hypot(p2.x - e.x, p2.y - e.y);
+        targetPlayer = d2 < d1 ? p2 : p1;
+      }
+      secondaryPlayer = targetPlayer === p1 ? p2 : p1;
+    }
+  } else {
+    targetPlayer = player;
+  }
+
+  let targetX = targetPlayer.x;
+  let targetY = targetPlayer.y;
+  let isShadeTarget = false;
+  if (shades.length > 0 && e.type !== "banker") {
+    let bestShade = null;
+    let bestD = e.isBoss ? 220 : 320;
+    for (let i = 0; i < shades.length; i++) {
+      const sd = Math.hypot(shades[i].x - e.x, shades[i].y - e.y);
+      if (sd < bestD) {
+        bestD = sd;
+        bestShade = shades[i];
+      }
+    }
+    if (bestShade) {
+      targetX = bestShade.x;
+      targetY = bestShade.y;
+      isShadeTarget = true;
+    }
+  }
+
+  return { targetPlayer, secondaryPlayer, targetX, targetY, isShadeTarget };
+}
+
+function maybeTriggerAntiSnipe(boss, secondaryPlayer) {
+  if (!isCoopActive() || !boss || !boss.isBoss || !secondaryPlayer || secondaryPlayer.isDowned || secondaryPlayer.hp <= 0) {
+    return false;
+  }
+  boss.specialCount = (boss.specialCount || 0) + 1;
+  const distToSec = Math.hypot(secondaryPlayer.x - boss.x, secondaryPlayer.y - boss.y);
+  if (distToSec <= 360 && boss.specialCount % 3 !== 0) {
+    return false;
+  }
+
+  const labelMap = {
+    geonor: "FROST POUNCE LOCK!",
+    jamanra: "SKY-SPEAR SNIPE!",
+    miller: "CLEAVER THROW!",
+    rathbreaker: "HYENA BARRAGE!",
+    ape: "METEOR BOULDER!"
+  };
+  const rad = (boss.type === "jamanra" || boss.type === "geonor") ? 112 : 96;
+  const tx = Math.max(80, Math.min(canvas.width - 80, secondaryPlayer.x));
+  const ty = Math.max(getPlayfieldMinY(40), Math.min(canvas.height - 60, secondaryPlayer.y));
+
+  sniperTelegraphs.push({
+    x: tx,
+    y: ty,
+    bx: boss.x,
+    by: boss.y,
+    radius: rad,
+    timer: 1.05,
+    maxTimer: 1.05,
+    bossType: boss.type,
+    damage: Math.round((boss.damage || 14) * 1.15),
+    label: labelMap[boss.type] || "SNIPER LOCK!",
+    targetId: secondaryPlayer.id
+  });
+  particleEffects.push({
+    x: boss.x,
+    y: boss.y - 54,
+    text: "HUNTING SNIPER!",
+    color: "#f43f5e",
+    age: 0,
+    maxAge: 55
+  });
+  return true;
+}
+
 class Enemy {
   constructor(x, y, type, isElite = false) {
+    this.netId = nextEnemyId++;
+    this.aggro = { p1: 0, p2: 0 };
+    this.primaryTargetId = "p1";
+    this.specialCount = 0;
+    this.lastDamageTimeBy = { p1: 0, p2: 0 };
     this.x = x;
     this.y = y;
     this.type = type; // "spider", "ghost", "zombie", "zealot", "ogham_husk", "briar_stalker", "vastiri_raider", "sun_construct", "miller", "geonor", "rathbreaker", "jamanra", "ape", "banker"
@@ -1256,6 +1544,12 @@ class Enemy {
       if (this.eliteMod === "Hasted") this.speed *= 1.35;
       if (this.eliteMod === "Armoured") { this.hp *= 1.35; this.maxHp = this.hp; }
     }
+
+    if (isCoopActive() && type !== "banker") {
+      const coopMult = this.isBoss ? 1.85 : 1.6;
+      this.hp = Math.round(this.hp * coopMult);
+      this.maxHp = this.hp;
+    }
   }
 
   update() {
@@ -1288,31 +1582,19 @@ class Enemy {
       this.animFrame = (this.animFrame + 1) % 8;
     }
 
-    // Determine aggro target (Shadow Shades taunt nearby mobs; Stealth breaks tracking outside 105px!)
-    let targetX = player.x;
-    let targetY = player.y;
+    // Determine aggro target (2P boss threat + hysteresis, Shadow Shades taunt, Stealth break)
+    const tgt = resolveEnemyTarget(this);
+    const targetPlayer = tgt.targetPlayer;
+    const secondaryPlayer = tgt.secondaryPlayer;
+    const targetX = tgt.targetX;
+    const targetY = tgt.targetY;
     let distracted = false;
-    if (shades.length > 0 && this.type !== "banker") {
-      let bestShade = null;
-      let bestD = this.isBoss ? 220 : 320;
-      for (let i = 0; i < shades.length; i++) {
-        const sd = Math.hypot(shades[i].x - this.x, shades[i].y - this.y);
-        if (sd < bestD) {
-          bestD = sd;
-          bestShade = shades[i];
-        }
-      }
-      if (bestShade) {
-        targetX = bestShade.x;
-        targetY = bestShade.y;
-      }
-    }
 
     const dx = targetX - this.x;
     const dy = targetY - this.y;
     const dist = Math.sqrt(dx * dx + dy * dy);
 
-    if (player.stealthTimer > 0 && targetX === player.x && dist > 105 && !this.isBoss && this.type !== "banker") {
+    if (targetPlayer.stealthTimer > 0 && !tgt.isShadeTarget && dist > 105 && !this.isBoss && this.type !== "banker") {
       distracted = true;
     }
 
@@ -1393,9 +1675,10 @@ class Enemy {
       if (this.specialCooldown <= 0) {
         this.specialCooldown = 3.2;
         this.attackAnimTimer = 0.55;
-        const slamX = Math.max(80, Math.min(canvas.width - 80, player.x));
-        const slamY = Math.max(getPlayfieldMinY(40), Math.min(canvas.height - 60, player.y));
+        const slamX = Math.max(80, Math.min(canvas.width - 80, targetPlayer.x));
+        const slamY = Math.max(getPlayfieldMinY(40), Math.min(canvas.height - 60, targetPlayer.y));
         executeApeSlam(slamX, slamY, 95);
+        maybeTriggerAntiSnipe(this, secondaryPlayer);
         if (enemies.length < 18) {
           enemies.push(new Enemy(this.x + (Math.random() * 70 - 35), this.y + 25, "ogham_husk"));
         }
@@ -1423,7 +1706,8 @@ class Enemy {
         const ang = Math.atan2(dy, dx);
         this.x += Math.cos(ang) * 46;
         this.y += Math.sin(ang) * 46;
-        executeApeSlam(player.x, player.y, this.phase === 2 ? 120 : 100);
+        executeApeSlam(targetPlayer.x, targetPlayer.y, this.phase === 2 ? 120 : 100);
+        maybeTriggerAntiSnipe(this, secondaryPlayer);
         const bolts = this.phase === 2 ? 6 : 3;
         for (let b = 0; b < bolts; b++) {
           const bAng = ang - 0.55 + (b / Math.max(1, bolts - 1)) * 1.1;
@@ -1445,6 +1729,7 @@ class Enemy {
           enemies.push(new Enemy(Math.max(40, this.x - 45), this.y + 20, "vastiri_raider"));
         }
         particleEffects.push({ x: this.x, y: this.y - 45, text: "HYENA VOLLEY!", color: "#f78c59", age: 0, maxAge: 50 });
+        maybeTriggerAntiSnipe(this, secondaryPlayer);
       }
     } else if (this.type === "jamanra") {
       if (this.phase === 1 && this.hp <= this.maxHp * 0.5) {
@@ -1469,8 +1754,9 @@ class Enemy {
       if (this.specialCooldown <= 0) {
         this.specialCooldown = this.phase === 2 ? 2.0 : 2.7;
         this.attackAnimTimer = 0.6;
-        if (window.Engine25D) Engine25D.spawnVfx("sandstorm_vortex", player.x, player.y, { scale: 2.2 });
-        executeApeSlam(player.x, player.y, this.phase === 2 ? 125 : 105);
+        if (window.Engine25D) Engine25D.spawnVfx("sandstorm_vortex", targetPlayer.x, targetPlayer.y, { scale: 2.2 });
+        executeApeSlam(targetPlayer.x, targetPlayer.y, this.phase === 2 ? 125 : 105);
+        maybeTriggerAntiSnipe(this, secondaryPlayer);
         const bolts = this.phase === 2 ? 8 : 5;
         for (let b = 0; b < bolts; b++) {
           const bAng = (b / bolts) * Math.PI * 2 + this.animTime;
@@ -2769,17 +3055,19 @@ class GroundLoot {
   update() {
     this.pulseAge++;
     
-    // Check pickup proximity
-    const dx = player.x - this.x;
-    const dy = player.y - this.y;
-    const dist = Math.sqrt(dx * dx + dy * dy);
-    
-    if (dist < player.radius + this.radius) {
-      this.pickup();
+    // Check pickup proximity across alive players
+    const alive = getAlivePlayers();
+    for (let i = 0; i < alive.length; i++) {
+      const p = alive[i];
+      const dist = Math.hypot(p.x - this.x, p.y - this.y);
+      if (dist < p.radius + this.radius) {
+        this.pickup(p.id);
+        return;
+      }
     }
   }
 
-  pickup() {
+  pickup(byId = "p1") {
     this.active = false;
     
     // Update player stash tab counts
@@ -2787,6 +3075,9 @@ class GroundLoot {
     lifetimeStash[this.key]++;
     saveLifetimeStash();
     updateStashTabUI();
+    if (coopMode && coopRole === "host" && window.GLGCoop) {
+      window.GLGCoop.sendEvent({ kind: "LOOT_PICKUP", key: this.key, x: Math.round(this.x), y: Math.round(this.y), by: byId });
+    }
     
     // Particle effect feedback
     particleEffects.push({
@@ -3045,17 +3336,27 @@ class XpGem {
 
   update() {
     this.age += dt60;
-    const dx = player.x - this.x;
-    const dy = player.y - this.y;
-    const dist = Math.hypot(dx, dy);
-    if (dist < player.pickupRadius) {
-      const pullSpeed = Math.min(9.5, 4.5 + (player.pickupRadius - dist) * 0.06);
-      if (dist > 2) {
-        this.x += (dx / dist) * pullSpeed * dt60;
-        this.y += (dy / dist) * pullSpeed * dt60;
+    const alive = getAlivePlayers();
+    if (alive.length === 0) return;
+    let nearest = alive[0];
+    let bestDist = Math.hypot(nearest.x - this.x, nearest.y - this.y);
+    for (let i = 1; i < alive.length; i++) {
+      const d = Math.hypot(alive[i].x - this.x, alive[i].y - this.y);
+      if (d < bestDist) {
+        bestDist = d;
+        nearest = alive[i];
       }
     }
-    if (dist < player.radius + 12) {
+    const dx = nearest.x - this.x;
+    const dy = nearest.y - this.y;
+    if (bestDist < nearest.pickupRadius) {
+      const pullSpeed = Math.min(9.5, 4.5 + (nearest.pickupRadius - bestDist) * 0.06);
+      if (bestDist > 2) {
+        this.x += (dx / bestDist) * pullSpeed * dt60;
+        this.y += (dy / bestDist) * pullSpeed * dt60;
+      }
+    }
+    if (bestDist < nearest.radius + 12) {
       this.active = false;
       awardXp(this.value);
     }
@@ -3092,6 +3393,9 @@ function dropWeaponFromKill(x, y, source) {
   if (Math.random() > chance) return;
   const weapon = GuildCore.armory.rollWeaponDrop(wave, source, getEffectiveRarityBonus());
   GLG_ARMORY_BRIDGE.grantDroppedWeapon(weapon);
+  if (coopMode && coopRole === "host" && window.GLGCoop) {
+    window.GLGCoop.sendEvent({ kind: "WEAPON_DROP", source, wave });
+  }
 
   particleEffects.push({
     x,
@@ -3220,14 +3524,17 @@ const ASCENDANCY_CARDS = {
   ]
 };
 
-function rollLevelUpCards() {
-  if (player.level === 5 && !player.ascendancy) {
-    levelUpChoices = [...(ASCENDANCY_CARDS[player.class] || ASCENDANCY_CARDS.Ranger)];
-    return;
+function rollLevelUpCardsFor(targetPlayer) {
+  if (targetPlayer.level === 5 && !targetPlayer.ascendancy) {
+    return [...(ASCENDANCY_CARDS[targetPlayer.class] || ASCENDANCY_CARDS.Ranger)];
   }
-  const eligible = UPGRADE_POOL.filter(c => !c.onlyClass || c.onlyClass === player.class);
+  const eligible = UPGRADE_POOL.filter(c => !c.onlyClass || c.onlyClass === targetPlayer.class);
   const shuffled = [...eligible].sort(() => 0.5 - Math.random());
-  levelUpChoices = shuffled.slice(0, 3);
+  return shuffled.slice(0, 3);
+}
+
+function rollLevelUpCards() {
+  levelUpChoices = rollLevelUpCardsFor(player);
 }
 
 function triggerLevelUp() {
@@ -3249,6 +3556,29 @@ function triggerLevelUp() {
   });
 
   rollLevelUpCards();
+
+  if (isCoopActive() && coopRole === "host") {
+    player2.level = player.level;
+    const p2Cards = rollLevelUpCardsFor(player2);
+    coopLevelUpState = {
+      active: true,
+      p1Picked: false,
+      p2Picked: false,
+      p1Choice: null,
+      p2Choice: null,
+      p2Choices: p2Cards,
+      deadline: Date.now() + 15000
+    };
+    if (window.GLGCoop) {
+      window.GLGCoop.sendEvent({
+        kind: "LEVEL_UP_START",
+        level: player.level,
+        choices: p2Cards,
+        isAsc: player.level === 5 && !player2.ascendancy,
+        deadline: coopLevelUpState.deadline
+      });
+    }
+  }
 }
 
 function playLevelUpChime() {
@@ -3278,6 +3608,9 @@ function playLevelUpChime() {
 }
 
 function handleLevelUpClick(clickX, clickY) {
+  if (coopMode && coopRole === "guest" && guestPickedUpgrade) return;
+  if (isCoopActive() && coopRole === "host" && coopLevelUpState.active && coopLevelUpState.p1Picked) return;
+
   const cardW = 240;
   const cardH = 340;
   const y = 260;
@@ -3285,8 +3618,9 @@ function handleLevelUpClick(clickX, clickY) {
   const count = levelUpChoices.length;
   const startX = (1600 - (count * cardW + (count - 1) * spacing)) / 2;
 
+  const localP = getLocalPlayer();
   // Chaos Reroll button at bottom center (only for standard cards)
-  if (!(player.level === 5 && !player.ascendancy)) {
+  if (!(localP.level === 5 && !localP.ascendancy)) {
     const rerollX = 680;
     const rerollY = 635;
     const rerollW = 240;
@@ -3294,7 +3628,11 @@ function handleLevelUpClick(clickX, clickY) {
     if (playerStash.chaos >= 1 && clickX >= rerollX && clickX <= rerollX + rerollW && clickY >= rerollY && clickY <= rerollY + rerollH) {
       playerStash.chaos -= 1;
       updateStashTabUI();
-      rollLevelUpCards();
+      if (coopMode && coopRole === "guest" && window.GLGCoop) {
+        window.GLGCoop.sendUpgradePick({ reroll: true });
+      } else {
+        rollLevelUpCards();
+      }
       if (!gameMuted) playChaosAudioFallback();
       return;
     }
@@ -3310,7 +3648,15 @@ function handleLevelUpClick(clickX, clickY) {
     const btnStdH = 45;
 
     if (clickX >= btnStdX && clickX <= btnStdX + btnStdW && clickY >= btnStdY && clickY <= btnStdY + btnStdH) {
-      applyUpgrade(choice.type, false);
+      if (coopMode && coopRole === "guest") {
+        guestPickedUpgrade = true;
+        if (window.GLGCoop) window.GLGCoop.sendUpgradePick({ type: choice.type, isExalted: false });
+      } else if (isCoopActive() && coopRole === "host" && coopLevelUpState.active) {
+        coopLevelUpState.p1Picked = true;
+        coopLevelUpState.p1Choice = { type: choice.type, isExalted: false };
+      } else {
+        applyUpgrade(choice.type, false);
+      }
       return;
     }
 
@@ -3322,117 +3668,131 @@ function handleLevelUpClick(clickX, clickY) {
     if (playerStash.exalted >= 10 && clickX >= btnExX && clickX <= btnExX + btnExW && clickY >= btnExY && clickY <= btnExY + btnExH) {
       playerStash.exalted -= 10;
       updateStashTabUI();
-      applyUpgrade(choice.type, true);
+      if (coopMode && coopRole === "guest") {
+        guestPickedUpgrade = true;
+        if (window.GLGCoop) window.GLGCoop.sendUpgradePick({ type: choice.type, isExalted: true });
+      } else if (isCoopActive() && coopRole === "host" && coopLevelUpState.active) {
+        coopLevelUpState.p1Picked = true;
+        coopLevelUpState.p1Choice = { type: choice.type, isExalted: true };
+      } else {
+        applyUpgrade(choice.type, true);
+      }
       return;
     }
   }
 }
 
-function applyUpgrade(type, isExalted) {
+function applyUpgradeToPlayer(targetPlayer, type, isExalted) {
   const m = isExalted ? 2 : 1;
   let popup = "UPGRADED!";
   let color = "#fbbf24";
 
   if (type === "damage") {
-    player.damage = Math.round(player.damage * (1 + 0.22 * m) * 10) / 10;
+    targetPlayer.damage = Math.round(targetPlayer.damage * (1 + 0.22 * m) * 10) / 10;
     popup = `+${22 * m}% DAMAGE!`; color = "#ef4444";
   } else if (type === "firerate") {
-    player.shotCooldown = Math.max(95, Math.round(player.shotCooldown * (isExalted ? 0.76 : 0.88)));
+    targetPlayer.shotCooldown = Math.max(95, Math.round(targetPlayer.shotCooldown * (isExalted ? 0.76 : 0.88)));
     popup = `${isExalted ? "-24%" : "-12%"} COOLDOWN!`; color = "#3b82f6";
   } else if (type === "speed") {
-    player.speed = Math.round(player.speed * (1 + 0.10 * m) * 100) / 100;
-    player.rollCooldown = Math.max(450, Math.round(player.rollCooldown * (isExalted ? 0.72 : 0.85)));
+    targetPlayer.speed = Math.round(targetPlayer.speed * (1 + 0.10 * m) * 100) / 100;
+    targetPlayer.rollCooldown = Math.max(450, Math.round(targetPlayer.rollCooldown * (isExalted ? 0.72 : 0.85)));
     popup = `+${10 * m}% SPEED!`; color = "#fbbf24";
   } else if (type === "maxhp") {
-    player.maxHp += 25 * m;
+    targetPlayer.maxHp += 25 * m;
     popup = `+${25 * m} MAX HP!`; color = "#10b981";
   } else if (type === "es") {
-    player.maxEs += 30 * m;
-    player.es = player.maxEs;
+    targetPlayer.maxEs += 30 * m;
+    targetPlayer.es = targetPlayer.maxEs;
     popup = `+${30 * m} ENERGY SHIELD!`; color = "#38bdf8";
   } else if (type === "crit") {
-    player.critChance = Math.min(0.85, player.critChance + 0.08 * m);
-    player.critMult += 0.35 * m;
+    targetPlayer.critChance = Math.min(0.85, targetPlayer.critChance + 0.08 * m);
+    targetPlayer.critMult += 0.35 * m;
     popup = `+${8 * m}% CRIT!`; color = "#f472b6";
   } else if (type === "proj") {
-    player.extraProjectiles += 1 * m;
+    targetPlayer.extraProjectiles += 1 * m;
     popup = `+${m} PROJECTILE!`; color = "#38bdf8";
   } else if (type === "pierce") {
-    player.extraPierce += 1 * m;
-    player.extraChain += 1 * m;
+    targetPlayer.extraPierce += 1 * m;
+    targetPlayer.extraChain += 1 * m;
     popup = `+${m} PIERCE & CHAIN!`; color = "#22d3ee";
   } else if (type === "magnet") {
-    player.pickupRadius += 45 * m;
-    player.rarityBonus += 18 * m;
+    targetPlayer.pickupRadius += 45 * m;
+    targetPlayer.rarityBonus += 18 * m;
     popup = `+${18 * m}% RARITY & MAGNET!`; color = "#fde047";
   } else if (type === "leech") {
-    player.skills.vampiricLeech += m;
-    popup = `VAMPIRIC LEECH RK ${player.skills.vampiricLeech}!`; color = "#f87171";
+    targetPlayer.skills.vampiricLeech += m;
+    popup = `VAMPIRIC LEECH RK ${targetPlayer.skills.vampiricLeech}!`; color = "#f87171";
   } else if (type === "bladeVortex") {
-    player.skills.bladeVortex += m;
-    popup = `BLADE VORTEX RK ${player.skills.bladeVortex}!`; color = "#c084fc";
+    targetPlayer.skills.bladeVortex += m;
+    popup = `BLADE VORTEX RK ${targetPlayer.skills.bladeVortex}!`; color = "#c084fc";
   } else if (type === "lightningConduit") {
-    player.skills.lightningConduit += m;
-    popup = `CONDUIT RK ${player.skills.lightningConduit}!`; color = "#38bdf8";
+    targetPlayer.skills.lightningConduit += m;
+    popup = `CONDUIT RK ${targetPlayer.skills.lightningConduit}!`; color = "#38bdf8";
   } else if (type === "frostNova") {
-    player.skills.frostNova += m;
-    popup = `FROST NOVA RK ${player.skills.frostNova}!`; color = "#67e8f9";
+    targetPlayer.skills.frostNova += m;
+    popup = `FROST NOVA RK ${targetPlayer.skills.frostNova}!`; color = "#67e8f9";
   } else if (type === "trapChain") {
-    player.skills.trapChain += m;
-    popup = `AUTO-TRAPS RK ${player.skills.trapChain}!`; color = "#4ade80";
+    targetPlayer.skills.trapChain += m;
+    popup = `AUTO-TRAPS RK ${targetPlayer.skills.trapChain}!`; color = "#4ade80";
   } else if (type === "heraldOfPlague") {
-    player.skills.heraldOfPlague += m;
-    popup = `PLAGUE HERALD RK ${player.skills.heraldOfPlague}!`; color = "#84cc16";
+    targetPlayer.skills.heraldOfPlague += m;
+    popup = `PLAGUE HERALD RK ${targetPlayer.skills.heraldOfPlague}!`; color = "#84cc16";
   } else if (type === "shadowMastery") {
-    player.maxDarkness += 10 * m;
-    player.maxShades += 1 * m;
+    targetPlayer.maxDarkness += 10 * m;
+    targetPlayer.maxShades += 1 * m;
     popup = `+${m} SHADE & DARKNESS!`; color = "#e879f9";
   } else if (type === "asc_assassin") {
-    player.ascendancy = "Assassin";
-    runStats.ascendancy = "Assassin";
-    player.critChance = Math.min(0.85, player.critChance + 0.18);
-    player.critMult += 0.5;
-    player.poisonBonusPct += 45;
-    if (isExalted) player.damage = Math.round(player.damage * 1.15 * 10) / 10;
+    targetPlayer.ascendancy = "Assassin";
+    if (targetPlayer === player) runStats.ascendancy = "Assassin";
+    targetPlayer.critChance = Math.min(0.85, targetPlayer.critChance + 0.18);
+    targetPlayer.critMult += 0.5;
+    targetPlayer.poisonBonusPct += 45;
+    if (isExalted) targetPlayer.damage = Math.round(targetPlayer.damage * 1.15 * 10) / 10;
     popup = "👑 ASCENDED: ASSASSIN!"; color = "#e879f9";
   } else if (type === "asc_infiltrator") {
-    player.ascendancy = "Infiltrator";
-    runStats.ascendancy = "Infiltrator";
-    player.maxShades += 1;
-    player.extraTraps += isExalted ? 4 : 2;
-    player.aoeScale += 0.35;
+    targetPlayer.ascendancy = "Infiltrator";
+    if (targetPlayer === player) runStats.ascendancy = "Infiltrator";
+    targetPlayer.maxShades += 1;
+    targetPlayer.extraTraps += isExalted ? 4 : 2;
+    targetPlayer.aoeScale += 0.35;
     popup = "👑 ASCENDED: INFILTRATOR!"; color = "#34d399";
   } else if (type === "asc_deadeye") {
-    player.ascendancy = "Deadeye";
-    runStats.ascendancy = "Deadeye";
-    player.extraProjectiles += 2;
-    player.extraPierce += 2;
-    player.speed = Math.round(player.speed * (isExalted ? 1.25 : 1.12) * 100) / 100;
+    targetPlayer.ascendancy = "Deadeye";
+    if (targetPlayer === player) runStats.ascendancy = "Deadeye";
+    targetPlayer.extraProjectiles += 2;
+    targetPlayer.extraPierce += 2;
+    targetPlayer.speed = Math.round(targetPlayer.speed * (isExalted ? 1.25 : 1.12) * 100) / 100;
     popup = "👑 ASCENDED: DEADEYE!"; color = "#38bdf8";
   } else if (type === "asc_pathfinder") {
-    player.ascendancy = "Pathfinder";
-    runStats.ascendancy = "Pathfinder";
-    player.poisonBonusPct += 60;
-    player.skills.heraldOfPlague = Math.max(1, player.skills.heraldOfPlague + 1);
-    if (isExalted) player.maxHp += 30;
+    targetPlayer.ascendancy = "Pathfinder";
+    if (targetPlayer === player) runStats.ascendancy = "Pathfinder";
+    targetPlayer.poisonBonusPct += 60;
+    targetPlayer.skills.heraldOfPlague = Math.max(1, targetPlayer.skills.heraldOfPlague + 1);
+    if (isExalted) targetPlayer.maxHp += 30;
     popup = "👑 ASCENDED: PATHFINDER!"; color = "#84cc16";
   } else if (type === "asc_infernalist") {
-    player.ascendancy = "Infernalist";
-    runStats.ascendancy = "Infernalist";
-    player.damage = Math.round(player.damage * (isExalted ? 1.5 : 1.3) * 10) / 10;
-    player.skills.heraldOfPlague = Math.max(1, player.skills.heraldOfPlague + 1);
+    targetPlayer.ascendancy = "Infernalist";
+    if (targetPlayer === player) runStats.ascendancy = "Infernalist";
+    targetPlayer.damage = Math.round(targetPlayer.damage * (isExalted ? 1.5 : 1.3) * 10) / 10;
+    targetPlayer.skills.heraldOfPlague = Math.max(1, targetPlayer.skills.heraldOfPlague + 1);
     popup = "👑 ASCENDED: INFERNALIST!"; color = "#fb923c";
   } else if (type === "asc_bloodmage") {
-    player.ascendancy = "Blood Mage";
-    runStats.ascendancy = "Blood Mage";
-    player.maxHp += isExalted ? 90 : 50;
-    player.skills.vampiricLeech += 2;
+    targetPlayer.ascendancy = "Blood Mage";
+    if (targetPlayer === player) runStats.ascendancy = "Blood Mage";
+    targetPlayer.maxHp += isExalted ? 90 : 50;
+    targetPlayer.skills.vampiricLeech += 2;
     popup = "👑 ASCENDED: BLOOD MAGE!"; color = "#ef4444";
   }
 
-  particleEffects.push({ x: player.x, y: player.y - 25, text: popup, color, age: 0, maxAge: 65 });
-  player.hp = player.maxHp;
-  player.es = player.maxEs;
+  particleEffects.push({ x: targetPlayer.x, y: targetPlayer.y - 25, text: popup, color, age: 0, maxAge: 65 });
+  if (!targetPlayer.isDowned) {
+    targetPlayer.hp = targetPlayer.maxHp;
+    targetPlayer.es = targetPlayer.maxEs;
+  }
+}
+
+function applyUpgrade(type, isExalted) {
+  applyUpgradeToPlayer(player, type, isExalted);
 
   if (!gameMuted) {
     try {
@@ -4338,21 +4698,24 @@ async function submitScoreToLeaderboard() {
   nameInput.disabled = true;
   gameScoreSubmitted = true;
   
+  const localP = getLocalPlayer();
   const score = calculateNetWorthScore();
-  const playerClass = player.class;
+  const playerClass = localP.class;
   const eqWeapon = window.GLG_ARMORY_BRIDGE ? window.GLG_ARMORY_BRIDGE.getEquippedWeapon() : null;
   const weaponName = eqWeapon ? eqWeapon.name : "Starter";
   const dbName = `${cleanName}-${Date.now()}`;
   const runData = {
     name: dbName,
     score: score,
-    seconds: playerClass,
-    ascendancy: player.ascendancy || "",
+    seconds: coopMode ? `${playerClass} [2P]` : playerClass,
+    ascendancy: localP.ascendancy || "",
     wave: Math.max(1, wave - 1),
     weaponName,
     waystoneTier: selectedWaystoneTier,
     bossesSlain: runStats.bossesSlain || 0,
-    kills: runStats.kills || 0
+    kills: runStats.kills || 0,
+    coop: Boolean(coopMode),
+    partner: coopPartnerHandle || ""
   };
   
   statusMsg.textContent = "🛡️ RECORDING YOUR LOOT TO GUILD HALL...";
@@ -4765,12 +5128,13 @@ function handleEnemySpawning() {
     else if (wave <= 10) currentAct = 2;
     else currentAct = ((Math.floor((wave - 1) / 5) % 2) === 0) ? 1 : 2;
 
-    const count = baseEnemyCount + Math.floor(wave * 1.35 + Math.pow(wave, 1.25) * 0.55);
+    const rawCount = baseEnemyCount + Math.floor(wave * 1.35 + Math.pow(wave, 1.25) * 0.55);
+    const count = isCoopActive() ? Math.round(rawCount * 1.45) : rawCount;
     const minBorderY = getPlayfieldMinY(24);
     const allowedTypes = getEnemyTypesForWave(wave);
 
     let elitesSpawned = 0;
-    const maxElitesThisWave = wave >= 3 ? Math.min(3, 1 + Math.floor(wave / 5)) : 0;
+    const maxElitesThisWave = (wave >= 3 ? Math.min(3, 1 + Math.floor(wave / 5)) : 0) + (isCoopActive() ? 1 : 0);
 
     for (let i = 0; i < count; i++) {
       let sx, sy;
@@ -4821,9 +5185,10 @@ function handleEnemySpawning() {
       particleEffects.push({ x: canvas.width / 2, y: 120, text: "MINI-BOSS: HYENA-LORD RATHBREAKER!", color: "#f78c59", age: 0, maxAge: 110 });
     } else if (wave === 10) {
       spawnCampaignBossEntity("jamanra");
+      const pylonHp = Math.round((220 + selectedWaystoneTier * 70) * (isCoopActive() ? 1.6 : 1.0));
       lightningPylons = [
-        { x: 460, y: 340, hp: 220 + selectedWaystoneTier * 70, maxHp: 220 + selectedWaystoneTier * 70, radius: 28 },
-        { x: 1140, y: 340, hp: 220 + selectedWaystoneTier * 70, maxHp: 220 + selectedWaystoneTier * 70, radius: 28 }
+        { x: 460, y: 340, hp: pylonHp, maxHp: pylonHp, radius: 28 },
+        { x: 1140, y: 340, hp: pylonHp, maxHp: pylonHp, radius: 28 }
       ];
       particleEffects.push({ x: canvas.width / 2, y: 120, text: "ACT II BOSS: JAMANRA! SHATTER THE LIGHTNING PYLONS!", color: "#ffe07d", age: 0, maxAge: 130 });
       playCampaignCutscene("act2_boss_jamanra");
@@ -4921,6 +5286,11 @@ function applyDamageToEnemy(e, rawAmount, opts = {}) {
 
   e.hp -= dmg;
   e.lastHitTime = Date.now();
+  if (e.isBoss && e.aggro) {
+    const ownerId = opts.ownerId || "p1";
+    e.aggro[ownerId] = (e.aggro[ownerId] || 0) + dmg;
+    if (e.lastDamageTimeBy) e.lastDamageTimeBy[ownerId] = Date.now();
+  }
 
   if (opts.appliesPoison) {
     const pMult = 1 + (player.poisonBonusPct || 0) / 100;
@@ -5413,7 +5783,7 @@ function processGamePhysics() {
       if (!p.active || !e.active || e.isDead || p.hitEnemyIds.has(e)) return;
       if (Math.hypot(p.x - e.x, p.y - e.y) < p.radius + e.radius) {
         p.hitEnemyIds.add(e);
-        applyDamageToEnemy(e, p.damage, { isCrit: p.isCrit, appliesPoison: p.appliesPoison, appliesDespair: p.appliesDespair });
+        applyDamageToEnemy(e, p.damage, { isCrit: p.isCrit, appliesPoison: p.appliesPoison, appliesDespair: p.appliesDespair, ownerId: p.ownerId });
 
         if (p.chainCount > 0) {
           let nextTarget = null;
@@ -5446,42 +5816,107 @@ function processGamePhysics() {
     });
   });
 
-  // 2. ENEMY VS PLAYER COLLISIONS (Skip Banker Creg; respect invulnTimer & Energy Shield)
+  // 2. ENEMY VS PLAYER COLLISIONS (All alive players; respect invulnTimer & Energy Shield)
+  const aliveForContact = getAlivePlayers();
   enemies.forEach(e => {
-    if (e.isDead || !e.active || e.type === "banker" || player.frozen || player.hp <= 0 || currentGameState === GameState.GAMEOVER) return;
-    const dx = e.x - player.x;
-    const dy = e.y - player.y;
-    const dist = Math.sqrt(dx * dx + dy * dy);
-    if (dist < e.radius + player.radius) {
-      if (player.isRolling || player.invulnTimer > 0) return;
-      if (dist > 0.1) {
-        player.x -= (dx / dist) * 14;
-        player.y -= (dy / dist) * 14;
-      }
-      if (e.type === "spider") {
-        player.poisonRemaining = (player.poisonRemaining || 0) + e.damage;
-        player.invulnTimer = 0.45;
-        player.lastDamageTime = Date.now();
-        triggerPlayerHitEffect();
-        particleEffects.push({ x: player.x, y: player.y - 12, text: "🤢 POISONED!", color: "#84cc16", age: 0, maxAge: 35 });
-        if (!gameMuted) playRipAudioFallback();
-      } else {
-        applyPlayerDamage(e.damage, `-${e.damage}`);
+    if (e.isDead || !e.active || e.type === "banker" || currentGameState === GameState.GAMEOVER) return;
+    for (let pi = 0; pi < aliveForContact.length; pi++) {
+      const tp = aliveForContact[pi];
+      if (tp.frozen || tp.hp <= 0 || tp.isDowned || tp.isRolling || tp.invulnTimer > 0) continue;
+      const dx = e.x - tp.x;
+      const dy = e.y - tp.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist < e.radius + tp.radius) {
+        if (dist > 0.1) {
+          tp.x -= (dx / dist) * 14;
+          tp.y -= (dy / dist) * 14;
+        }
+        if (e.type === "spider") {
+          tp.poisonRemaining = (tp.poisonRemaining || 0) + e.damage;
+          tp.invulnTimer = 0.45;
+          tp.lastDamageTime = Date.now();
+          if (tp === player) triggerPlayerHitEffect();
+          else if (coopMode && coopRole === "host" && window.GLGCoop) window.GLGCoop.sendEvent({ kind: "P2_HIT", dmg: e.damage });
+          particleEffects.push({ x: tp.x, y: tp.y - 12, text: "🤢 POISONED!", color: "#84cc16", age: 0, maxAge: 35 });
+          if (!gameMuted) playRipAudioFallback();
+        } else {
+          applyPlayerDamageFor(tp, e.damage, `-${e.damage}`);
+        }
       }
     }
   });
 
   // 3. ENEMY PROJECTILES VS PLAYER COLLISIONS
   enemyProjectiles.forEach(ep => {
-    if (!ep.active || player.hp <= 0 || player.isRolling || player.invulnTimer > 0) return;
-    if (Math.hypot(ep.x - player.x, ep.y - player.y) < ep.radius + player.radius) {
-      ep.active = false;
-      player.slowStacks = Math.min(5, (player.slowStacks || 0) + 1);
-      player.slowTimer = 0;
-      particleEffects.push({ x: player.x, y: player.y - 12, text: `❄️ CHILLED (${player.slowStacks}x)`, color: "#a5f3fc", age: 0, maxAge: 35 });
-      applyPlayerDamage(ep.damage, `-${ep.damage}`);
+    if (!ep.active) return;
+    for (let pi = 0; pi < aliveForContact.length; pi++) {
+      const tp = aliveForContact[pi];
+      if (tp.hp <= 0 || tp.isDowned || tp.isRolling || tp.invulnTimer > 0) continue;
+      if (Math.hypot(ep.x - tp.x, ep.y - tp.y) < ep.radius + tp.radius) {
+        ep.active = false;
+        tp.slowStacks = Math.min(5, (tp.slowStacks || 0) + 1);
+        tp.slowTimer = 0;
+        particleEffects.push({ x: tp.x, y: tp.y - 12, text: `❄️ CHILLED (${tp.slowStacks}x)`, color: "#a5f3fc", age: 0, maxAge: 35 });
+        applyPlayerDamageFor(tp, ep.damage, `-${ep.damage}`);
+        break;
+      }
     }
   });
+
+  // 4. BOSS ANTI-SNIPE TELEGRAPH TICK & DETONATION
+  for (let i = sniperTelegraphs.length - 1; i >= 0; i--) {
+    const st = sniperTelegraphs[i];
+    st.timer -= dtSeconds;
+    if (st.timer <= 0) {
+      sniperTelegraphs.splice(i, 1);
+      particleEffects.push({ isSlamRing: true, x: st.x, y: st.y, radius: st.radius, color: "rgba(244, 63, 94, 0.9)", age: 0, maxAge: 18, hasHitPlayer: true });
+      if (window.Engine25D) {
+        const vfxId = st.bossType === "jamanra" ? "sandstorm_vortex" : "boss_slam";
+        Engine25D.spawnVfx(vfxId, st.x, st.y, { scale: 2.3 });
+      }
+      if (st.bossType === "geonor" || st.bossType === "jamanra" || st.bossType === "rathbreaker") {
+        const col = st.bossType === "geonor" ? "#69d4cf" : st.bossType === "jamanra" ? "#ffe07d" : "#f78c59";
+        for (let b = 0; b < 4; b++) {
+          const ang = (b / 4) * Math.PI * 2 + 0.4;
+          enemyProjectiles.push(new EnemyProjectile(st.x, st.y, Math.cos(ang) * 3.5, Math.sin(ang) * 3.5, col, 12, 7));
+        }
+      }
+      getAlivePlayers().forEach(tp => {
+        if (Math.hypot(tp.x - st.x, tp.y - st.y) <= st.radius + tp.radius) {
+          if (tp.isRolling || tp.invulnTimer > 0) {
+            particleEffects.push({ x: tp.x, y: tp.y - 18, text: "SNIPE DODGED!", color: "#a7f3d0", age: 0, maxAge: 38 });
+          } else {
+            applyPlayerDamageFor(tp, st.damage, `SNIPED -${st.damage}`);
+          }
+        }
+      });
+      if (!gameMuted) try { playSynthSlamSound(); } catch (_) {}
+    }
+  }
+
+  // 5. 2P CO-OP DOWNED & REVIVE RING TICK
+  if (isCoopActive() && coopRole === "host") {
+    const pairs = [[player, player2], [player2, player]];
+    pairs.forEach(([downedP, aliveP]) => {
+      if (downedP && downedP.isDowned && aliveP && !aliveP.isDowned && aliveP.hp > 0) {
+        if (Math.hypot(aliveP.x - downedP.x, aliveP.y - downedP.y) <= 78) {
+          downedP.reviveProgress = (downedP.reviveProgress || 0) + dtSeconds;
+          if (downedP.reviveProgress >= 2.5) {
+            downedP.isDowned = false;
+            downedP.reviveProgress = 0;
+            downedP.hp = Math.round(downedP.maxHp * 0.55);
+            downedP.es = downedP.maxEs;
+            downedP.invulnTimer = 2.0;
+            particleEffects.push({ x: downedP.x, y: downedP.y - 24, text: "EXILE REVIVED!", color: "#34d399", age: 0, maxAge: 75 });
+            if (window.Engine25D) Engine25D.spawnVfx("chaos_nova", downedP.x, downedP.y, { scale: 2.0 });
+            if (window.GLGCoop) window.GLGCoop.sendEvent({ kind: "PLAYER_REVIVED", targetId: downedP.id });
+          }
+        } else {
+          downedP.reviveProgress = Math.max(0, (downedP.reviveProgress || 0) - 0.35 * dtSeconds);
+        }
+      }
+    });
+  }
 
   if (cameraShake.duration > 0) {
     cameraShake.duration -= dt60;
@@ -5497,28 +5932,54 @@ function processGamePhysics() {
     damageFlashIntensity = Math.max(0, damageFlashIntensity - 0.04 * dt60);
   }
 
-  if (player.hp <= 0 && currentGameState === GameState.PLAY) {
+  if (!isCoopActive() && player.hp <= 0 && currentGameState === GameState.PLAY) {
+    handlePlayerDeath();
+  }
+}
+
+function applyPlayerDamageFor(targetPlayer, dmg, labelText) {
+  if (!targetPlayer || targetPlayer.invulnTimer > 0 || targetPlayer.hp <= 0 || targetPlayer.isDowned) return;
+  targetPlayer.invulnTimer = 0.45;
+  targetPlayer.lastDamageTime = Date.now();
+  let remaining = dmg;
+  if (targetPlayer.es > 0) {
+    const absorbed = Math.min(targetPlayer.es, remaining);
+    targetPlayer.es -= absorbed;
+    remaining -= absorbed;
+  }
+  if (remaining > 0) {
+    targetPlayer.hp = Math.max(0, targetPlayer.hp - remaining);
+  }
+  particleEffects.push({ x: targetPlayer.x, y: targetPlayer.y - 12, text: labelText, color: remaining > 0 ? "#dc2626" : "#38bdf8", age: 0, maxAge: 30 });
+  if (targetPlayer === player) {
+    triggerPlayerHitEffect();
+    if (!gameMuted) playRipAudioFallback();
+  } else if (coopMode && coopRole === "host" && window.GLGCoop) {
+    window.GLGCoop.sendEvent({ kind: "P2_HIT", dmg });
+  }
+  if (targetPlayer.hp <= 0) {
+    if (isCoopActive()) {
+      const other = targetPlayer === player ? player2 : player;
+      if (other && !other.isDowned && other.hp > 0) {
+        targetPlayer.isDowned = true;
+        targetPlayer.hp = 0;
+        targetPlayer.vx = 0;
+        targetPlayer.vy = 0;
+        targetPlayer.reviveProgress = 0;
+        particleEffects.push({ x: targetPlayer.x, y: targetPlayer.y - 28, text: "DOWNED! STAND IN RING TO REVIVE!", color: "#f43f5e", age: 0, maxAge: 95 });
+        if (window.GLGCoop) window.GLGCoop.sendEvent({ kind: "PLAYER_DOWNED", targetId: targetPlayer.id });
+        return;
+      }
+      if (window.GLGCoop) {
+        window.GLGCoop.sendEvent({ kind: "GAME_OVER", wave: Math.max(1, wave - 1) });
+      }
+    }
     handlePlayerDeath();
   }
 }
 
 function applyPlayerDamage(dmg, labelText) {
-  if (player.invulnTimer > 0 || player.hp <= 0) return;
-  player.invulnTimer = 0.45;
-  player.lastDamageTime = Date.now();
-  let remaining = dmg;
-  if (player.es > 0) {
-    const absorbed = Math.min(player.es, remaining);
-    player.es -= absorbed;
-    remaining -= absorbed;
-  }
-  if (remaining > 0) {
-    player.hp = Math.max(0, player.hp - remaining);
-  }
-  particleEffects.push({ x: player.x, y: player.y - 12, text: labelText, color: remaining > 0 ? "#dc2626" : "#38bdf8", age: 0, maxAge: 30 });
-  triggerPlayerHitEffect();
-  if (!gameMuted) playRipAudioFallback();
-  if (player.hp <= 0) handlePlayerDeath();
+  applyPlayerDamageFor(player, dmg, labelText);
 }
 
 function applyDeathTax() {
@@ -5924,6 +6385,82 @@ function drawGamePlayScreen() {
     ctx.restore();
   });
 
+  // 1.85 Render Boss Anti-Snipe Secondary Telegraphs (2P Co-Op)
+  sniperTelegraphs.forEach(st => {
+    const pct = 1 - Math.max(0, st.timer / (st.maxTimer || 1.05));
+    const pulse = 0.75 + Math.sin(performance.now() * 0.025) * 0.25;
+    ctx.save();
+    // Dashed lock-on tether from boss
+    ctx.beginPath();
+    ctx.setLineDash([7, 6]);
+    ctx.moveTo(st.bx, st.by);
+    ctx.lineTo(st.x, st.y);
+    ctx.strokeStyle = `rgba(244, 63, 94, ${0.45 + pct * 0.4})`;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Outer danger ring
+    ctx.beginPath();
+    ctx.arc(st.x, st.y, st.radius, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(244, 63, 94, ${0.12 + pct * 0.22})`;
+    ctx.strokeStyle = pct > 0.7 ? `rgba(255, 228, 230, ${pulse})` : "#f43f5e";
+    ctx.lineWidth = 3;
+    ctx.fill();
+    ctx.stroke();
+
+    // Converging inner detonation ring
+    ctx.beginPath();
+    ctx.arc(st.x, st.y, Math.max(6, st.radius * (1 - pct)), 0, Math.PI * 2);
+    ctx.strokeStyle = "#e879f9";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Crosshair ticks
+    ctx.beginPath();
+    ctx.moveTo(st.x - 16, st.y); ctx.lineTo(st.x + 16, st.y);
+    ctx.moveTo(st.x, st.y - 16); ctx.lineTo(st.x, st.y + 16);
+    ctx.strokeStyle = "#fda4af";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.fillStyle = "#fda4af";
+    ctx.font = "bold 10px Cinzel";
+    ctx.textAlign = "center";
+    ctx.fillText(st.label || "SNIPER LOCK!", st.x, st.y - st.radius - 8);
+    ctx.restore();
+  });
+
+  // 1.86 Render 2P Co-Op Downed Revive Sigil Rings
+  if (isCoopActive()) {
+    getActivePlayers().forEach(tp => {
+      if (!tp.isDowned) return;
+      const revPct = Math.min(1, Math.max(0, (tp.reviveProgress || 0) / 2.5));
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(tp.x, tp.y, 78, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(250, 204, 21, 0.12)";
+      ctx.strokeStyle = "rgba(250, 204, 21, 0.65)";
+      ctx.lineWidth = 2.5;
+      ctx.fill();
+      ctx.stroke();
+
+      if (revPct > 0) {
+        ctx.beginPath();
+        ctx.arc(tp.x, tp.y, 78, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * revPct);
+        ctx.strokeStyle = "#34d399";
+        ctx.lineWidth = 5;
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = revPct > 0 ? "#34d399" : "#fde047";
+      ctx.font = "bold 10px Cinzel";
+      ctx.textAlign = "center";
+      ctx.fillText(revPct > 0 ? `REVIVING ${Math.round(revPct * 100)}%` : "STAND IN RING TO REVIVE", tp.x, tp.y - 84);
+      ctx.restore();
+    });
+  }
+
   dormantTraps.forEach((t, idx) => {
     ctx.save();
     ctx.beginPath();
@@ -6002,7 +6539,10 @@ function drawGamePlayScreen() {
   enemies.forEach(e => {
     drawQueue.push({ sortY: e.y, draw: () => e.draw() });
   });
-  drawQueue.push({ sortY: player.y, draw: () => drawPlayerCharacter() });
+  drawQueue.push({ sortY: player.y, draw: () => drawPlayerCharacterFor(player, isCoopActive() ? `P1 • ${player.handle || "Host"}` : null) });
+  if (isCoopActive() && player2) {
+    drawQueue.push({ sortY: player2.y, draw: () => drawPlayerCharacterFor(player2, `P2 • ${player2.handle || "Ally"}`) });
+  }
   drawQueue.sort((a, b) => a.sortY - b.sortY);
   for (let i = 0; i < drawQueue.length; i++) {
     drawQueue[i].draw();
@@ -6160,65 +6700,96 @@ function drawGamePlayScreen() {
   ctx.restore();
 }
 
-function drawPlayerCharacter() {
-  const { enemy } = findNearestAliveEnemy(player.x, player.y);
-  let aimDx = player.vx;
-  let aimDy = player.vy;
-  if (Date.now() - player.lastShotTime < 180) {
-    if (aimMode === "cursor") {
-      aimDx = mousePos.x - player.x;
-      aimDy = mousePos.y - player.y;
-      player.facingRight = mousePos.x >= player.x;
+function drawPlayerCharacterFor(p, coopTag = null) {
+  const { enemy } = findNearestAliveEnemy(p.x, p.y);
+  let aimDx = p.vx;
+  let aimDy = p.vy;
+  if (Date.now() - (p.lastShotTime || 0) < 180) {
+    if (p === player && aimMode === "cursor") {
+      aimDx = mousePos.x - p.x;
+      aimDy = mousePos.y - p.y;
+      p.facingRight = mousePos.x >= p.x;
     } else if (enemy) {
-      aimDx = enemy.x - player.x;
-      aimDy = enemy.y - player.y;
-      player.facingRight = enemy.x > player.x;
-    } else if (player.vx !== 0) {
-      player.facingRight = player.vx > 0;
+      aimDx = enemy.x - p.x;
+      aimDy = enemy.y - p.y;
+      p.facingRight = enemy.x > p.x;
+    } else if (p.vx !== 0) {
+      p.facingRight = p.vx > 0;
     }
-  } else if (player.vx !== 0) {
-    player.facingRight = player.vx > 0;
+  } else if (p.vx !== 0) {
+    p.facingRight = p.vx > 0;
   }
 
   if (window.Engine25D) {
-    player.dir4 = Engine25D.vecToDir4(aimDx, aimDy, player.dir4 || "S");
+    p.dir4 = Engine25D.vecToDir4(aimDx, aimDy, p.dir4 || "S");
   }
 
-  const hero25dId = player.class === "Shadow" ? "hero_shadow" : player.class === "Witch" ? "hero_witch" : "hero_ranger";
+  const hero25dId = p.class === "Shadow" ? "hero_shadow" : p.class === "Witch" ? "hero_witch" : "hero_ranger";
   let alphaMult = 1.0;
-  if (player.stealthTimer > 0) alphaMult = 0.55;
-  else if (player.invulnTimer > 0 && Math.floor(Date.now() / 55) % 2 === 0) alphaMult = 0.6;
+  if (p.isDowned) alphaMult = 0.5;
+  else if (p.stealthTimer > 0) alphaMult = 0.55;
+  else if (p.invulnTimer > 0 && Math.floor(Date.now() / 55) % 2 === 0) alphaMult = 0.6;
 
   if (window.Engine25D && Engine25D.hasActor(hero25dId)) {
     let animName = "idle";
-    if (player.hp <= 0) animName = "death";
-    else if (Date.now() - player.lastShotTime < 180) animName = "attack";
-    else if (Math.abs(player.vx) > 0.1 || Math.abs(player.vy) > 0.1 || player.isRolling) animName = "walk";
+    if (p.hp <= 0 || p.isDowned) animName = "death";
+    else if (Date.now() - (p.lastShotTime || 0) < 180) animName = "attack";
+    else if (Math.abs(p.vx) > 0.1 || Math.abs(p.vy) > 0.1 || p.isRolling) animName = "walk";
 
-    const auraCol = player.stealthTimer > 0
-      ? "rgba(179, 134, 242, 0.42)"
-      : player.frozen
-        ? "rgba(105, 212, 207, 0.45)"
-        : null;
+    const auraCol = p.isDowned
+      ? "rgba(239, 68, 68, 0.45)"
+      : p.stealthTimer > 0
+        ? "rgba(179, 134, 242, 0.42)"
+        : p.frozen
+          ? "rgba(105, 212, 207, 0.45)"
+          : p.id === "p2"
+            ? "rgba(52, 211, 153, 0.25)"
+            : null;
 
     Engine25D.drawActor(
       ctx,
       hero25dId,
       animName,
-      player.dir4 || "S",
+      p.dir4 || "S",
       performance.now() / 1000,
-      player.x,
-      player.y,
+      p.x,
+      p.y,
       1.95,
       {
         alpha: alphaMult,
         auraColor: auraCol,
-        holdLastFrame: player.hp <= 0,
-        hitFlash: player.invulnTimer > 0.35 ? 0.75 : 0
+        holdLastFrame: p.hp <= 0 || p.isDowned,
+        hitFlash: p.invulnTimer > 0.35 ? 0.75 : 0
       }
     );
+
+    if (coopTag) {
+      ctx.save();
+      ctx.font = "bold 10px Cinzel";
+      ctx.textAlign = "center";
+      ctx.fillStyle = p.isDowned ? "#fca5a5" : (p.id === "p2" ? "#6ee7b7" : "#fde68a");
+      ctx.fillText(p.isDowned ? `${coopTag} [DOWNED]` : coopTag, p.x, p.y - 48);
+      ctx.restore();
+    }
     return;
   }
+
+  if (p === player) {
+    drawPlayerCharacterFallback();
+  } else {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+    ctx.fillStyle = p.class === "Shadow" ? "#3b0764" : p.class === "Witch" ? "#581c87" : "#0f766e";
+    ctx.strokeStyle = "#34d399";
+    ctx.lineWidth = 2;
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawPlayerCharacterFallback() {
 
   ctx.save();
 
@@ -6453,26 +7024,48 @@ function drawParticles() {
 }
 
 function drawHUD() {
-  // Update HTML elements directly for accurate bars
-  const hpPct = Math.min(100, Math.max(0, (player.hp / player.maxHp) * 100));
-  const xpPct = Math.min(100, Math.max(0, (player.xp / player.maxXp) * 100));
+  const localP = getLocalPlayer();
+  const hpPct = Math.min(100, Math.max(0, (localP.hp / Math.max(1, localP.maxHp)) * 100));
+  const xpPct = Math.min(100, Math.max(0, (player.xp / Math.max(1, player.maxXp)) * 100));
   
   const healthBar = document.getElementById("gameHealthBar");
   if (healthBar) {
     healthBar.style.width = `${hpPct}%`;
-    if (player.poisonRemaining > 0) {
-      healthBar.style.background = "linear-gradient(90deg, #3f6212 0%, #84cc16 100%)"; // Sickly green
+    if (localP.poisonRemaining > 0) {
+      healthBar.style.background = "linear-gradient(90deg, #3f6212 0%, #84cc16 100%)";
       healthBar.style.boxShadow = "0 0 10px rgba(132, 204, 22, 0.4)";
     } else {
-      healthBar.style.background = ""; // Default red
+      healthBar.style.background = "";
       healthBar.style.boxShadow = "";
     }
   }
-  const esSuffix = player.maxEs > 0 ? ` | ES: ${Math.ceil(player.es)}/${player.maxEs}` : "";
-  document.getElementById("gameHealthText").textContent = `HP: ${Math.ceil(player.hp)}/${player.maxHp}${esSuffix}`;
+  const esSuffix = localP.maxEs > 0 ? ` | ES: ${Math.ceil(localP.es)}/${localP.maxEs}` : "";
+  const hpLabel = localP.isDowned ? "DOWNED — WAIT FOR REVIVE" : `HP: ${Math.ceil(localP.hp)}/${localP.maxHp}${esSuffix}`;
+  document.getElementById("gameHealthText").textContent = hpLabel;
   
   document.getElementById("gameXpBar").style.width = `${xpPct}%`;
   document.getElementById("gameXpText").textContent = `XP: Level ${player.level} (${Math.floor(xpPct)}%)`;
+
+  // Update 2P Co-Op Ally HUD Card
+  const allyCard = document.getElementById("coopAllyHud");
+  if (allyCard) {
+    const ally = getAllyPlayer();
+    if (isCoopActive() && ally) {
+      allyCard.classList.remove("hidden");
+      allyCard.classList.toggle("is-downed", Boolean(ally.isDowned));
+      const aName = document.getElementById("coopAllyName");
+      const aBadge = document.getElementById("coopAllyStatusBadge");
+      const aBar = document.getElementById("coopAllyHealthBar");
+      const aText = document.getElementById("coopAllyHealthText");
+      if (aName) aName.textContent = `${ally.handle || "ALLY"} • ${ally.class}`;
+      if (aBadge) aBadge.textContent = ally.isDowned ? "DOWNED!" : "ONLINE";
+      const aPct = Math.min(100, Math.max(0, (ally.hp / Math.max(1, ally.maxHp)) * 100));
+      if (aBar) aBar.style.width = `${aPct}%`;
+      if (aText) aText.textContent = ally.isDowned ? "REVIVE RING" : `${Math.ceil(ally.hp)}/${ally.maxHp}`;
+    } else {
+      allyCard.classList.add("hidden");
+    }
+  }
   syncBossHudBanner();
 }
 
@@ -6570,6 +7163,22 @@ function drawLevelUpScreen() {
     ctx.font = "bold 13px Cinzel";
     ctx.fillText(`🌀 CHAOS REROLL (1c • HAVE ${playerStash.chaos})`, rx + rw / 2, ry + 27);
   }
+
+  // 2P Co-Op waiting banner when local player already locked in their pick
+  const waitingForAlly = (coopMode && coopRole === "guest" && guestPickedUpgrade) ||
+    (isCoopActive() && coopRole === "host" && coopLevelUpState.active && coopLevelUpState.p1Picked && !coopLevelUpState.p2Picked);
+  if (waitingForAlly) {
+    const secs = Math.max(0, Math.ceil(((coopLevelUpState.deadline || Date.now()) - Date.now()) / 1000));
+    ctx.fillStyle = "rgba(8, 12, 18, 0.86)";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#34d399";
+    ctx.font = "bold 26px Cinzel";
+    ctx.textAlign = "center";
+    ctx.fillText("UPGRADE LOCKED IN", canvas.width / 2, canvas.height / 2 - 18);
+    ctx.fillStyle = "#cbd5e1";
+    ctx.font = "15px Inter";
+    ctx.fillText(`Waiting for ally's pick... (${secs}s)`, canvas.width / 2, canvas.height / 2 + 18);
+  }
   
   ctx.restore();
 }
@@ -6599,6 +7208,451 @@ function drawPauseOverlay() {
   ctx.restore();
 }
 
+// ==========================================================================
+// 10.5 2-PLAYER CO-OP HOST SIMULATION, SNAPSHOT & GUEST PREDICTION
+// ==========================================================================
+
+function updatePlayer2OnHost() {
+  if (!isCoopActive() || coopRole !== "host" || !player2) return;
+  const p2 = player2;
+  const now = Date.now();
+
+  if (p2.invulnTimer > 0) p2.invulnTimer = Math.max(0, p2.invulnTimer - dtSeconds);
+  if (p2.stealthTimer > 0) {
+    p2.stealthTimer = Math.max(0, p2.stealthTimer - dtSeconds);
+    p2.darkness = Math.min(p2.maxDarkness, (p2.darkness || 0) + 14 * dtSeconds);
+  } else if (p2.darkness > 0) {
+    p2.darkness = Math.max(0, p2.darkness - 2.5 * dtSeconds);
+  }
+
+  if (p2.isDowned || p2.hp <= 0) {
+    p2.vx = 0;
+    p2.vy = 0;
+    return;
+  }
+
+  const inp = p2.input || { mx: 0, my: 0, aimX: 800, aimY: 450, aimMode: "auto" };
+
+  // Handle queued Dodge Roll for P2
+  if (inp.rollQueued && !p2.isRolling && !p2.frozen && now - p2.lastRollTime >= p2.rollCooldown) {
+    inp.rollQueued = false;
+    let rdx = inp.mx || 0;
+    let rdy = inp.my || 0;
+    if (rdx === 0 && rdy === 0) rdy = 1;
+    const rlen = Math.hypot(rdx, rdy) || 1;
+    p2.isRolling = true;
+    p2.rollTimer = p2.rollDuration;
+    p2.rollVx = (rdx / rlen) * p2.speed * p2.rollSpeedMultiplier;
+    p2.rollVy = (rdy / rlen) * p2.speed * p2.rollSpeedMultiplier;
+    p2.lastRollTime = now;
+  } else {
+    inp.rollQueued = false;
+  }
+
+  // Handle queued Signature Skill (E) for P2
+  if (inp.skillQueued && !p2.frozen) {
+    inp.skillQueued = false;
+    if (p2.class === "Shadow" && now - p2.lastShroudTime >= p2.shroudCooldown * p2.cdrMult) {
+      p2.lastShroudTime = now;
+      p2.stealthTimer = 2.4;
+      p2.darkness = Math.min(p2.maxDarkness, (p2.darkness || 0) + 12);
+      if (shades.length < (player.maxShades + p2.maxShades)) {
+        shades.push({ x: p2.x, y: p2.y, life: 4.5, fireTimer: 0.2, ownerId: "p2" });
+      }
+      particleEffects.push({ x: p2.x, y: p2.y - 20, text: "🌑 P2 SHROUD!", color: "#c084fc", age: 0, maxAge: 45 });
+    } else if (p2.class === "Witch" && now - p2.lastNovaTime >= p2.novaCooldown * p2.cdrMult) {
+      p2.lastNovaTime = now;
+      p2.lastShotTime = now;
+      const bolts = 10 + (p2.extraProjectiles || 0) * 2;
+      for (let i = 0; i < bolts; i++) {
+        const ang = (i / bolts) * Math.PI * 2;
+        projectiles.push(new GameProjectile(p2.x, p2.y, Math.cos(ang) * 5.2, Math.sin(ang) * 5.2, "#c084fc", Math.round(p2.damage * 1.45 * 10) / 10, true, { appliesDespair: true, chainCount: 1 + (p2.extraChain || 0), ownerId: "p2" }));
+      }
+      if (window.Engine25D) Engine25D.spawnVfx("chaos_nova", p2.x, p2.y, { scale: 2.3 });
+    } else if (p2.class === "Ranger" && now - p2.lastSpreadshotTime >= p2.spreadshotCooldown * p2.cdrMult) {
+      p2.lastSpreadshotTime = now;
+      p2.lastShotTime = now;
+      const { enemy } = findNearestAliveEnemy(p2.x, p2.y);
+      const shotAng = inp.aimMode === "cursor" ? Math.atan2(inp.aimY - p2.y, inp.aimX - p2.x) : (enemy ? Math.atan2(enemy.y - p2.y, enemy.x - p2.x) : 0);
+      const numArrows = 8 + (p2.extraProjectiles || 0);
+      for (let i = 0; i < numArrows; i++) {
+        const ang = shotAng - 0.7 + (i / Math.max(1, numArrows - 1)) * 1.4;
+        projectiles.push(new GameProjectile(p2.x, p2.y, Math.cos(ang) * 7.4, Math.sin(ang) * 7.4, "#38bdf8", Math.round(p2.damage * 1.3 * 10) / 10, false, { pierceCount: 3 + (p2.extraPierce || 0), ownerId: "p2" }));
+      }
+    }
+  } else {
+    inp.skillQueued = false;
+  }
+
+  // Movement
+  if (p2.isRolling) {
+    p2.x += p2.rollVx * dt60;
+    p2.y += p2.rollVy * dt60;
+    p2.rollTimer -= dt60;
+    if (p2.rollTimer <= 0) p2.isRolling = false;
+  } else if (!p2.frozen) {
+    const slowMult = Math.max(0.45, 1 - (p2.slowStacks || 0) * 0.12);
+    const stealthBoost = p2.stealthTimer > 0 ? 1.2 : 1.0;
+    const len = Math.hypot(inp.mx || 0, inp.my || 0);
+    if (len > 0.05) {
+      p2.vx = ((inp.mx || 0) / len) * p2.speed * slowMult;
+      p2.vy = ((inp.my || 0) / len) * p2.speed * slowMult;
+    } else {
+      p2.vx = 0;
+      p2.vy = 0;
+    }
+    p2.x += p2.vx * stealthBoost * dt60;
+    p2.y += p2.vy * stealthBoost * dt60;
+  }
+
+  p2.x = Math.max(p2.radius, Math.min(canvas.width - p2.radius, p2.x));
+  p2.y = Math.max(getPlayfieldMinY(p2.radius), Math.min(canvas.height - p2.radius, p2.y));
+
+  // Auto-shooting for P2 (tags ownerId: "p2" for Boss Aggro!)
+  if (now - p2.lastShotTime >= p2.shotCooldown) {
+    const { enemy } = findNearestAliveEnemy(p2.x, p2.y);
+    const hasTarget = inp.aimMode === "cursor" || Boolean(enemy);
+    if (hasTarget) {
+      const ang = inp.aimMode === "cursor"
+        ? Math.atan2(inp.aimY - p2.y, inp.aimX - p2.x)
+        : Math.atan2(enemy.y - p2.y, enemy.x - p2.x);
+      p2.lastShotTime = now;
+      const isCrit = Math.random() < p2.critChance;
+      const dmg = Math.round((isCrit ? p2.damage * p2.critMult : p2.damage) * 10) / 10;
+
+      if (p2.class === "Shadow") {
+        const count = 2 + (p2.extraProjectiles || 0);
+        const startAng = ang - (0.14 * (count - 1)) / 2;
+        for (let i = 0; i < count; i++) {
+          const a = startAng + i * 0.14;
+          projectiles.push(new GameProjectile(p2.x, p2.y, Math.cos(a) * 7.4, Math.sin(a) * 7.4, isCrit ? "#e879f9" : "#34d399", dmg, false, { isDagger: true, isCrit, appliesPoison: true, pierceCount: 1 + (p2.extraPierce || 0), chainCount: p2.extraChain || 0, ownerId: "p2" }));
+        }
+      } else if (p2.class === "Witch") {
+        const count = 3 + (p2.extraProjectiles || 0);
+        for (let i = 0; i < count; i++) {
+          const jitter = (i - (count - 1) / 2) * 0.25;
+          projectiles.push(new GameProjectile(p2.x, p2.y, Math.cos(ang + jitter) * 3.2, Math.sin(ang + jitter) * 3.2, isCrit ? "#e879f9" : "#22d3ee", dmg, true, { isCrit, pierceCount: p2.extraPierce || 0, chainCount: 1 + (p2.extraChain || 0), ownerId: "p2" }));
+        }
+      } else {
+        const count = 3 + (p2.extraProjectiles || 0);
+        const startAng = ang - (0.16 * (count - 1)) / 2;
+        for (let i = 0; i < count; i++) {
+          const a = startAng + i * 0.16;
+          projectiles.push(new GameProjectile(p2.x, p2.y, Math.cos(a) * 6.8, Math.sin(a) * 6.8, isCrit ? "#fde047" : "#38bdf8", dmg, false, { isCrit, appliesPoison: p2.ascendancy === "Pathfinder", pierceCount: 2 + (p2.extraPierce || 0), chainCount: p2.extraChain || 0, ownerId: "p2" }));
+        }
+      }
+    }
+  }
+
+  // ES recharge & HP regen for P2
+  const secSinceDmg = (now - (p2.lastDamageTime || 0)) / 1000;
+  if (p2.maxEs > 0 && p2.es < p2.maxEs && secSinceDmg >= 3.5) {
+    p2.es = Math.min(p2.maxEs, p2.es + (6 + p2.maxEs * 0.25) * dtSeconds);
+  }
+  if (p2.hp > 0 && p2.hp < p2.maxHp && secSinceDmg >= 4.5) {
+    p2.hp = Math.min(p2.maxHp, p2.hp + 0.02 * dt60);
+  }
+  if (p2.poisonRemaining > 0 && p2.hp > 0) {
+    const tickAmt = Math.min(p2.poisonRemaining, 0.08 * dt60);
+    p2.hp = Math.max(0, p2.hp - tickAmt);
+    p2.poisonRemaining -= tickAmt;
+    if (p2.hp <= 0) applyPlayerDamageFor(p2, 1, "POISON");
+  }
+  if (sandstormActive && wardBeacon && !p2.isRolling && p2.invulnTimer <= 0) {
+    if (Math.hypot(p2.x - wardBeacon.x, p2.y - wardBeacon.y) > wardBeacon.radius) {
+      p2._sandTick = (p2._sandTick || 0.95) - dtSeconds;
+      if (p2._sandTick <= 0) {
+        p2._sandTick = 0.95;
+        applyPlayerDamageFor(p2, 4, "SANDSTORM -4");
+      }
+    }
+  }
+}
+
+function packPlayerState(p) {
+  return {
+    x: Math.round(p.x),
+    y: Math.round(p.y),
+    vx: Math.round(p.vx * 10) / 10,
+    vy: Math.round(p.vy * 10) / 10,
+    hp: Math.round(p.hp),
+    mhp: Math.round(p.maxHp),
+    es: Math.round(p.es),
+    mes: Math.round(p.maxEs),
+    cls: p.class,
+    dir: p.dir4 || "S",
+    rol: p.isRolling ? 1 : 0,
+    sth: p.stealthTimer > 0 ? 1 : 0,
+    dwn: p.isDowned ? 1 : 0,
+    rev: Math.round((p.reviveProgress || 0) * 100) / 100,
+    inv: p.invulnTimer > 0 ? 1 : 0,
+    lvl: player.level,
+    xp: Math.round(player.xp),
+    mxp: Math.round(player.maxXp),
+    hdl: p.handle || "Exile"
+  };
+}
+
+function buildCoopSnapshot() {
+  const boss = activeBossEntity || activeApeBoss;
+  let bossHud = null;
+  if (boss && boss.active && !boss.isDead && boss.hp > 0) {
+    const tName = boss.primaryTargetId === "p2" ? (player2?.handle || "P2") : (player.handle || "P1");
+    bossHud = {
+      name: boss.bossTitle || "WRAECLAST BOSS",
+      phase: `${boss.bossPhaseLabel || "PHASE 1"} • AGGRO: ${tName.toUpperCase()}`,
+      ratio: boss.introActive ? (boss.introHPProgress || 0) : (boss.hp / Math.max(1, boss.maxHp))
+    };
+  }
+  return {
+    act: currentAct,
+    w: Math.max(1, wave - (lastWaveSpawnTime > 0 ? 1 : 0)),
+    ss: sandstormActive ? 1 : 0,
+    wb: wardBeacon ? [Math.round(wardBeacon.x), Math.round(wardBeacon.y), Math.round(wardBeacon.radius)] : null,
+    bh: bossHud,
+    p1: packPlayerState(player),
+    p2: player2 ? packPlayerState(player2) : null,
+    en: enemies.slice(0, 90).map(e => [
+      e.netId, e.type, Math.round(e.x), Math.round(e.y), Math.round(e.hp), Math.round(e.maxHp),
+      e.dir4 || "S", e.isDead ? 1 : 0, e.isElite ? (e.eliteMod || "ELITE") : "", e.attackAnimTimer > 0 ? 1 : 0
+    ]),
+    pr: projectiles.slice(0, 90).map(p => [Math.round(p.x), Math.round(p.y), Math.round(p.vx * 10) / 10, Math.round(p.vy * 10) / 10, p.color, p.isSpark ? 1 : 0, p.isDagger ? 1 : 0]),
+    ep: enemyProjectiles.slice(0, 60).map(ep => [Math.round(ep.x), Math.round(ep.y), ep.color, ep.radius]),
+    gl: groundLoot.slice(0, 50).map(l => [Math.round(l.x), Math.round(l.y), l.key]),
+    xg: xpGems.slice(0, 60).map(g => [Math.round(g.x), Math.round(g.y), g.isRare ? 1 : 0]),
+    sh: shades.map(s => [Math.round(s.x), Math.round(s.y), Math.round(s.life * 10) / 10]),
+    tr: dormantTraps.map(t => [Math.round(t.x), Math.round(t.y)]),
+    sr: shrines.map(s => [Math.round(s.x), Math.round(s.y), s.faction, s.radius]),
+    br: bloodRunes.map(r => [Math.round(r.x), Math.round(r.y), r.radius, Math.round(r.timer * 100) / 100, r.maxTimer]),
+    py: lightningPylons.map(py => [Math.round(py.x), Math.round(py.y), Math.round(py.hp), py.maxHp, py.radius]),
+    st: sniperTelegraphs.map(s => [Math.round(s.x), Math.round(s.y), Math.round(s.bx), Math.round(s.by), s.radius, Math.round(s.timer * 100) / 100, s.maxTimer, s.label])
+  };
+}
+
+function applyPackedPlayer(target, pkt, isLocalPredicted) {
+  if (!target || !pkt) return;
+  if (isLocalPredicted) {
+    target.x += (pkt.x - target.x) * 0.38;
+    target.y += (pkt.y - target.y) * 0.38;
+  } else {
+    target.x += (pkt.x - target.x) * 0.45;
+    target.y += (pkt.y - target.y) * 0.45;
+  }
+  target.vx = pkt.vx;
+  target.vy = pkt.vy;
+  target.hp = pkt.hp;
+  target.maxHp = pkt.mhp;
+  target.es = pkt.es;
+  target.maxEs = pkt.mes;
+  target.class = pkt.cls;
+  target.dir4 = pkt.dir;
+  target.isRolling = Boolean(pkt.rol);
+  target.stealthTimer = pkt.sth ? 1 : 0;
+  target.isDowned = Boolean(pkt.dwn);
+  target.reviveProgress = pkt.rev || 0;
+  target.invulnTimer = pkt.inv ? 0.3 : 0;
+  target.handle = pkt.hdl || target.handle;
+}
+
+function applyCoopSnapshotOnGuest(snap) {
+  if (!snap || coopRole !== "guest") return;
+  currentAct = snap.act || 1;
+  wave = (snap.w || 1) + 1;
+  const waveEl = document.getElementById("gameWaveText");
+  if (waveEl) waveEl.textContent = snap.w || 1;
+  sandstormActive = Boolean(snap.ss);
+  wardBeacon = snap.wb ? { x: snap.wb[0], y: snap.wb[1], radius: snap.wb[2] } : null;
+  guestBossHud = snap.bh || null;
+
+  if (snap.p1) {
+    player.level = snap.p1.lvl || player.level;
+    player.xp = snap.p1.xp || 0;
+    player.maxXp = snap.p1.mxp || 28;
+    applyPackedPlayer(player, snap.p1, false);
+  }
+  if (snap.p2 && player2) {
+    player2.level = snap.p2.lvl || player2.level;
+    applyPackedPlayer(player2, snap.p2, true);
+  }
+
+  // Reconcile enemies by netId for smooth rendering
+  const byId = new Map();
+  enemies.forEach(e => byId.set(e.netId, e));
+  const nextEnemies = [];
+  (snap.en || []).forEach(row => {
+    const [id, type, x, y, hp, mhp, dir, dead, elMod, atk] = row;
+    let e = byId.get(id);
+    if (!e) {
+      e = new Enemy(x, y, type, Boolean(elMod));
+      e.netId = id;
+    }
+    e.x += (x - e.x) * 0.45;
+    e.y += (y - e.y) * 0.45;
+    e.hp = hp;
+    e.maxHp = mhp;
+    e.dir4 = dir;
+    e.isDead = Boolean(dead);
+    e.eliteMod = elMod || null;
+    e.isElite = Boolean(elMod);
+    e.attackAnimTimer = atk ? 0.2 : 0;
+    e.animTime += dtSeconds;
+    nextEnemies.push(e);
+  });
+  enemies = nextEnemies;
+
+  projectiles = (snap.pr || []).map(r => new GameProjectile(r[0], r[1], r[2], r[3], r[4], 1, Boolean(r[5]), { isDagger: Boolean(r[6]) }));
+  enemyProjectiles = (snap.ep || []).map(r => new EnemyProjectile(r[0], r[1], 0, 0, r[2], 1, r[3]));
+  groundLoot = (snap.gl || []).map(r => new GroundLoot(r[0], r[1], r[2]));
+  xpGems = (snap.xg || []).map(r => new XpGem(r[0], r[1], 1, Boolean(r[2])));
+  shades = (snap.sh || []).map(r => ({ x: r[0], y: r[1], life: r[2] }));
+  dormantTraps = (snap.tr || []).map(r => ({ x: r[0], y: r[1] }));
+  shrines = (snap.sr || []).map(r => ({ x: r[0], y: r[1], faction: r[2], radius: r[3], age: 10 }));
+  bloodRunes = (snap.br || []).map(r => ({ x: r[0], y: r[1], radius: r[2], timer: r[3], maxTimer: r[4] }));
+  lightningPylons = (snap.py || []).map(r => ({ x: r[0], y: r[1], hp: r[2], maxHp: r[3], radius: r[4] }));
+  sniperTelegraphs = (snap.st || []).map(r => ({ x: r[0], y: r[1], bx: r[2], by: r[3], radius: r[4], timer: r[5], maxTimer: r[6], label: r[7] }));
+}
+
+function sendGuestInputIfDue(forceRoll = false, forceSkill = false) {
+  if (!coopMode || coopRole !== "guest" || !window.GLGCoop) return;
+  const now = performance.now();
+  if (!forceRoll && !forceSkill && now - lastInputSendTime < 33) return;
+  lastInputSendTime = now;
+
+  let mx = 0, my = 0;
+  if (keys.w || keys.ArrowUp) my -= 1;
+  if (keys.s || keys.ArrowDown) my += 1;
+  if (keys.a || keys.ArrowLeft) mx -= 1;
+  if (keys.d || keys.ArrowRight) mx += 1;
+  if (joystickActive) { mx = joystickMoveX; my = joystickMoveY; }
+
+  window.GLGCoop.sendInput({
+    mx: Math.round(mx * 100) / 100,
+    my: Math.round(my * 100) / 100,
+    aimX: Math.round(mousePos.x),
+    aimY: Math.round(mousePos.y),
+    aimMode,
+    roll: Boolean(forceRoll),
+    skill: Boolean(forceSkill)
+  });
+}
+
+function wireCoopNetworkEvents() {
+  if (!window.GLGCoop) return;
+
+  window.GLGCoop.on("p2Input", (pkt) => {
+    if (!player2 || coopRole !== "host") return;
+    player2.input.mx = Number(pkt.mx) || 0;
+    player2.input.my = Number(pkt.my) || 0;
+    player2.input.aimX = Number(pkt.aimX) || 800;
+    player2.input.aimY = Number(pkt.aimY) || 450;
+    player2.input.aimMode = pkt.aimMode === "cursor" ? "cursor" : "auto";
+    if (pkt.roll) player2.input.rollQueued = true;
+    if (pkt.skill) player2.input.skillQueued = true;
+  });
+
+  window.GLGCoop.on("p2UpgradePick", (pkt) => {
+    if (!player2 || coopRole !== "host" || !coopLevelUpState.active) return;
+    if (pkt.reroll) {
+      const fresh = rollLevelUpCardsFor(player2);
+      coopLevelUpState.p2Choices = fresh;
+      window.GLGCoop.sendEvent({ kind: "LEVEL_UP_REROLL", choices: fresh });
+      return;
+    }
+    coopLevelUpState.p2Picked = true;
+    coopLevelUpState.p2Choice = { type: pkt.type, isExalted: Boolean(pkt.isExalted) };
+  });
+
+  window.GLGCoop.on("stateSnap", (snap) => {
+    if (coopMode && coopRole === "guest") {
+      applyCoopSnapshotOnGuest(snap);
+    }
+  });
+
+  window.GLGCoop.on("event", (ev) => {
+    if (!ev || coopRole !== "guest") return;
+    if (ev.kind === "LOOT_PICKUP" && ev.key && CURRENCY_CONFIG[ev.key]) {
+      playerStash[ev.key]++;
+      lifetimeStash[ev.key]++;
+      saveLifetimeStash();
+      updateStashTabUI();
+      particleEffects.push({ x: ev.x || 800, y: ev.y || 450, text: `+1 ${CURRENCY_CONFIG[ev.key].name}!`, color: CURRENCY_CONFIG[ev.key].color, age: 0, maxAge: 38 });
+    } else if (ev.kind === "WEAPON_DROP" && window.GuildCore && window.GLG_ARMORY_BRIDGE) {
+      const wpn = GuildCore.armory.rollWeaponDrop(ev.wave || wave, ev.source || "boss", getEffectiveRarityBonus());
+      GLG_ARMORY_BRIDGE.grantDroppedWeapon(wpn);
+      particleEffects.push({ x: player2 ? player2.x : 800, y: (player2 ? player2.y : 450) - 24, text: `⚔️ LOOTED: ${wpn.rarity.toUpperCase()} ${wpn.name}!`, color: "#fde047", age: 0, maxAge: 75 });
+    } else if (ev.kind === "P2_HIT") {
+      damageFlashIntensity = 0.45;
+      triggerCameraShake(14, 6);
+      if (!gameMuted) playRipAudioFallback();
+    } else if (ev.kind === "LEVEL_UP_START") {
+      currentGameState = GameState.LEVEL_UP;
+      levelUpChoices = ev.choices || [];
+      guestPickedUpgrade = false;
+      coopLevelUpState.deadline = ev.deadline || (Date.now() + 15000);
+      const hud = document.querySelector(".game-ui-overlay");
+      if (hud) hud.classList.add("hidden");
+      if (!gameMuted) try { playLevelUpChime(); } catch (_) {}
+    } else if (ev.kind === "LEVEL_UP_REROLL") {
+      levelUpChoices = ev.choices || levelUpChoices;
+    } else if (ev.kind === "LEVEL_UP_DONE") {
+      guestPickedUpgrade = false;
+      currentGameState = GameState.PLAY;
+      const hud = document.querySelector(".game-ui-overlay");
+      if (hud) hud.classList.remove("hidden");
+    } else if (ev.kind === "CUTSCENE_START" && ev.sceneId) {
+      cutscenePlaying = true;
+      if (window.GLGCutscene && typeof window.GLGCutscene.play === "function") {
+        window.GLGCutscene.play(ev.sceneId, { heroClass: player2 ? player2.class : "Ranger" }).then(() => {
+          cutscenePlaying = false;
+        });
+      }
+    } else if (ev.kind === "CUTSCENE_END") {
+      cutscenePlaying = false;
+      if (window.GLGCutscene && typeof window.GLGCutscene.forceClose === "function") {
+        window.GLGCutscene.forceClose();
+      }
+    } else if (ev.kind === "GAME_OVER") {
+      handlePlayerDeath();
+    }
+  });
+
+  window.GLGCoop.on("peerLeft", ({ role }) => {
+    if (!coopMode) return;
+    if (coopRole === "host" && role === "guest") {
+      if (player2) player2.connected = false;
+      particleEffects.push({ x: canvas.width / 2, y: 140, text: "ALLY DISCONNECTED — CONTINUING SOLO!", color: "#fbbf24", age: 0, maxAge: 140 });
+    } else if (coopRole === "guest" && role === "host") {
+      coopMode = false;
+      coopRole = null;
+      if (currentGameState === GameState.PLAY || currentGameState === GameState.LEVEL_UP) {
+        handlePlayerDeath();
+        const dm = document.getElementById("deathMessage");
+        if (dm) dm.textContent = "HOST DISCONNECTED — LOOT PRESERVED";
+      }
+    }
+  });
+}
+
+window.GLG_START_COOP_RUN = function (payload) {
+  if (!payload || !window.GLGCoop) return;
+  coopMode = true;
+  coopRole = window.GLGCoop.role || "host";
+  const cfg = payload.config || {};
+  selectedStartingAct = cfg.act === 2 ? 2 : 1;
+  selectedWaystoneTier = Math.max(1, Math.min(5, Number(cfg.waystoneTier) || 1));
+  cutscenesEnabled = cfg.cutscenesEnabled !== false;
+
+  const hostMeta = payload.hostMeta || { handle: "Host", heroClass: player.class };
+  const guestMeta = payload.guestMeta || { handle: "Ally", heroClass: "Ranger" };
+
+  player.handle = hostMeta.handle || "Host";
+  configurePlayerClassStats(player, hostMeta.heroClass || "Shadow", hostMeta.weaponBonuses || {}, hostMeta.faction || "Ezomyte");
+  player2 = createPlayer2Entity(guestMeta);
+  coopPartnerHandle = coopRole === "host" ? (guestMeta.handle || "Ally") : (hostMeta.handle || "Host");
+
+  resetGame({ keepCoop: true });
+};
+
 function updateGame() {
   const nowPerf = performance.now();
   dtSeconds = Math.min(0.05, Math.max(0.004, (nowPerf - lastFrameTime) / 1000));
@@ -6615,6 +7669,27 @@ function updateGame() {
     if (cutscenePlaying) {
       drawGamePlayScreen();
       drawHUD();
+    } else if (coopMode && coopRole === "guest") {
+      // Guest client-side prediction + 30Hz input send + snapshot render
+      sendGuestInputIfDue(false, false);
+      if (player2 && !player2.isDowned && !player2.isRolling) {
+        let gmx = 0, gmy = 0;
+        if (keys.w || keys.ArrowUp) gmy -= 1;
+        if (keys.s || keys.ArrowDown) gmy += 1;
+        if (keys.a || keys.ArrowLeft) gmx -= 1;
+        if (keys.d || keys.ArrowRight) gmx += 1;
+        const glen = Math.hypot(gmx, gmy);
+        if (glen > 0.05) {
+          player2.x = Math.max(player2.radius, Math.min(canvas.width - player2.radius, player2.x + (gmx / glen) * player2.speed * dt60));
+          player2.y = Math.max(getPlayfieldMinY(player2.radius), Math.min(canvas.height - player2.radius, player2.y + (gmy / glen) * player2.speed * dt60));
+        }
+      }
+      if (window.Engine25D) Engine25D.updateVfx(dtSeconds);
+      particleEffects.forEach(p => { p.age += dt60; if (!p.isSlamRing && !p.isBeam && !p.isSlashArc) p.y -= 0.6 * dt60; });
+      particleEffects = particleEffects.filter(p => p.age < p.maxAge);
+      if (damageFlashIntensity > 0) damageFlashIntensity = Math.max(0, damageFlashIntensity - 0.04 * dt60);
+      drawGamePlayScreen();
+      drawHUD();
     } else if (hitStopTimer > 0) {
       hitStopTimer -= dtSeconds;
       drawGamePlayScreen();
@@ -6625,7 +7700,8 @@ function updateGame() {
       drawPauseOverlay();
     } else {
       handleInput();
-      executePlayerAutoShooting();
+      if (!player.isDowned) executePlayerAutoShooting();
+      if (isCoopActive() && coopRole === "host") updatePlayer2OnHost();
       handleEnemySpawning();
       processGamePhysics();
 
@@ -6635,10 +7711,29 @@ function updateGame() {
         playerAnimFrame = (playerAnimFrame + 1) % 8;
       }
 
+      if (isCoopActive() && coopRole === "host" && window.GLGCoop && nowPerf - lastSnapSendTime >= 50) {
+        lastSnapSendTime = nowPerf;
+        window.GLGCoop.sendSnapshot(buildCoopSnapshot());
+      }
+
       drawGamePlayScreen();
       drawHUD();
     }
   } else if (currentGameState === GameState.LEVEL_UP) {
+    if (isCoopActive() && coopRole === "host" && coopLevelUpState.active) {
+      const timedOut = Date.now() >= coopLevelUpState.deadline;
+      if ((coopLevelUpState.p1Picked && coopLevelUpState.p2Picked) || timedOut) {
+        const c1 = coopLevelUpState.p1Choice || { type: (levelUpChoices[0] && levelUpChoices[0].type) || "damage", isExalted: false };
+        const c2 = coopLevelUpState.p2Choice || { type: (coopLevelUpState.p2Choices[0] && coopLevelUpState.p2Choices[0].type) || "damage", isExalted: false };
+        applyUpgradeToPlayer(player, c1.type, c1.isExalted);
+        if (player2) applyUpgradeToPlayer(player2, c2.type, c2.isExalted);
+        coopLevelUpState.active = false;
+        currentGameState = GameState.PLAY;
+        const hud = document.querySelector(".game-ui-overlay");
+        if (hud) hud.classList.remove("hidden");
+        if (window.GLGCoop) window.GLGCoop.sendEvent({ kind: "LEVEL_UP_DONE" });
+      }
+    }
     drawGamePlayScreen();
     drawHUD();
     drawLevelUpScreen();
@@ -6660,7 +7755,25 @@ function varColorText(cssVar, fallback) {
   }
 }
 
-function resetGame() {
+function resetGame(opts = {}) {
+  if (!opts || !opts.keepCoop) {
+    coopMode = false;
+    coopRole = null;
+    player2 = null;
+    coopPartnerHandle = "";
+  }
+  sniperTelegraphs = [];
+  guestBossHud = null;
+  guestPickedUpgrade = false;
+  coopLevelUpState.active = false;
+  player.isDowned = false;
+  player.reviveProgress = 0;
+  if (player2) {
+    player2.isDowned = false;
+    player2.reviveProgress = 0;
+    player2.x = canvas.width / 2 + 72;
+    player2.y = 600;
+  }
   gamePaused = false;
   const btnPause = document.getElementById("btnPauseGame");
   if (btnPause) {
@@ -6841,7 +7954,7 @@ function resetGame() {
   const qaWaveParam = parseInt(new URLSearchParams(window.location.search).get("qaWave") || "0", 10);
   if (qaWaveParam > 0 && window.GLG_GAME_DEBUG) {
     window.GLG_GAME_DEBUG.jumpToWave(qaWaveParam);
-  } else {
+  } else if (!(coopMode && coopRole === "guest")) {
     playCampaignCutscene(currentAct === 2 ? "act2_intro" : "act1_intro");
   }
 }
@@ -6865,7 +7978,11 @@ function playDodgeRollAudioFeedback() {
 }
 
 function triggerPlayerDodgeRoll() {
-  if (currentGameState !== GameState.PLAY || player.frozen || player.hp <= 0 || player.isRolling) return;
+  if (coopMode && coopRole === "guest") {
+    if (currentGameState === GameState.PLAY) sendGuestInputIfDue(true, false);
+    return;
+  }
+  if (currentGameState !== GameState.PLAY || player.frozen || player.hp <= 0 || player.isDowned || player.isRolling) return;
   
   const now = Date.now();
   if (now - player.lastRollTime < player.rollCooldown) return;
@@ -7009,7 +8126,11 @@ function triggerWitchBoneNova() {
 
 // Unified E-Key Signature Class Skill Dispatcher
 function triggerPlayerSpreadshot() {
-  if (currentGameState !== GameState.PLAY || player.frozen || player.hp <= 0) return;
+  if (coopMode && coopRole === "guest") {
+    if (currentGameState === GameState.PLAY) sendGuestInputIfDue(false, true);
+    return;
+  }
+  if (currentGameState !== GameState.PLAY || player.frozen || player.hp <= 0 || player.isDowned) return;
 
   if (player.class === "Shadow") {
     triggerShadowShroudOrAmbush();
@@ -7447,6 +8568,7 @@ function initVirtualJoystick() {
 
 function initGameEngine() {
   loadAnimationsPreference();
+  wireCoopNetworkEvents();
   
   // 1. Selector bindings (Shadow 1.0, Ranger, Witch + Waystones)
   const btnShadow = document.getElementById("btnSelectShadow");

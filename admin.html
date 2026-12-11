@@ -432,12 +432,23 @@
           <span id="registerStatus" style="display: block; margin-top: 10px; font-size: 0.75rem; font-weight: bold;"></span>
         </div>
 
+        <div class="admin-card">
+          <div class="admin-section-header">
+            🔐 EXILE ACCOUNTS &amp; PASSCODE MANAGER
+          </div>
+          <div style="font-size: 0.65rem; color: #a2a1a0; margin-bottom: 12px; font-style: italic;">
+            Reset passcodes for any guild member or remove custom accounts. Changes sync immediately to the Guild Vault Server.
+          </div>
+          <div id="exileAccountsManagerList" style="display: flex; flex-direction: column; gap: 8px;"></div>
+          <span id="passcodeResetStatus" style="display: block; margin-top: 10px; font-size: 0.75rem; font-weight: bold;"></span>
+        </div>
+
         <div style="text-align: center; margin-top: 10px; margin-bottom: 40px;">
           <button onclick="saveExileConfigs()" class="gothic-btn" style="border-color: #ffd700; color: #ffd700; font-size: 1rem; font-weight: bold; padding: 12px 35px; width: 100%; max-width: 400px; cursor: pointer; box-shadow: 0 5px 15px rgba(255,215,0,0.15);">
             ⚡ SYNC & UPDATE CHAMBER CONFIGS
           </button>
           <div id="syncStatus" style="font-size: 0.8rem; color: #2ecc71; margin-top: 10px; font-weight: bold; display: none;">
-            🔮 SUCCESS: CHAMBERS CONFIGURATIONS SYNCHRONIZED TO SUPABASE!
+            🔮 SUCCESS: CHAMBERS CONFIGURATIONS SYNCHRONIZED TO GUILD VAULT SERVER!
           </div>
         </div>
 
@@ -518,8 +529,8 @@
       const val = field.value.trim();
       if (!val) return;
       
-      const hash = await sha256(val);
-      if (ADMIN_PASSCODE_HASHES.includes(hash)) {
+      const [exactHash, lowerHash] = await Promise.all([sha256(val), sha256(val.toLowerCase())]);
+      if (ADMIN_PASSCODE_HASHES.includes(exactHash) || ADMIN_PASSCODE_HASHES.includes(lowerHash)) {
         document.getElementById("adminAuthShield").style.display = "none";
         document.getElementById("adminBoard").style.display = "block";
         localStorage.setItem("adminAuthenticated", "true");
@@ -527,6 +538,7 @@
         await loadAllConfigs();
         await loadGeminiApiKey();
         renderPlayerTabs();
+        renderExileAccountsManager();
         loadActiveExile();
       } else {
         err.style.display = "block";
@@ -545,6 +557,7 @@
         await loadAllConfigs();
         await loadGeminiApiKey();
         renderPlayerTabs();
+        renderExileAccountsManager();
         loadActiveExile();
       }
     });
@@ -949,11 +962,128 @@
         passField.value = "";
         
         renderPlayerTabs();
+        renderExileAccountsManager();
         
       } catch(e) {
         console.error(e);
         status.style.color = "#ef4444";
-        status.textContent = "❌ ERROR: Failed to sync registry to Supabase.";
+        status.textContent = "❌ ERROR: Failed to sync registry to Guild Vault Server.";
+      }
+    }
+
+    const CORE_EXILES = ["baorunner", "chaz", "creg", "huneybutta", "pseudofro", "radiocommander", "smooth", "petejohn"];
+    const ADMIN_HANDLES = ["creg", "radiocommander"];
+
+    function renderExileAccountsManager() {
+      const container = document.getElementById("exileAccountsManagerList");
+      if (!container) return;
+      container.innerHTML = "";
+
+      PROFILES_LIST.forEach((displayName) => {
+        const handle = displayName.toLowerCase();
+        const isAdmin = ADMIN_HANDLES.includes(handle);
+        const isCore = CORE_EXILES.includes(handle);
+        const roleLabel = isAdmin ? "ADMIN" : isCore ? "GUILD CORE" : "CUSTOM";
+        const roleColor = isAdmin ? "#ffd700" : isCore ? "#34d399" : "#93c5fd";
+
+        const row = document.createElement("div");
+        row.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 12px;background:rgba(12,10,9,0.75);border:1px solid rgba(197,168,128,0.2);border-radius:6px;";
+
+        row.innerHTML = `
+          <div style="display:flex;align-items:center;gap:10px;min-width:170px;">
+            <strong style="color:#f8fafc;font-size:0.85rem;">${displayName}</strong>
+            <span style="font-size:0.62rem;font-weight:700;padding:2px 7px;border-radius:999px;border:1px solid ${roleColor}66;color:${roleColor};">${roleLabel}</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <input type="password" id="resetPass_${handle}" class="admin-input" placeholder="New passcode (3-15)" maxlength="15" style="width:155px;padding:5px 8px;font-size:0.75rem;">
+            <button type="button" onclick="resetExilePasscode('${handle}', '${displayName}')" class="gothic-btn" style="border-color:#ffd700;color:#ffd700;font-size:0.72rem;padding:5px 12px;cursor:pointer;">RESET PASSCODE</button>
+            ${!isCore ? `<button type="button" onclick="removeCustomExile('${handle}', '${displayName}')" class="gothic-btn" style="border-color:#ef4444;color:#fca5a5;font-size:0.72rem;padding:5px 10px;cursor:pointer;">REMOVE</button>` : ""}
+          </div>
+        `;
+        container.appendChild(row);
+      });
+    }
+
+    async function resetExilePasscode(handle, displayName) {
+      const input = document.getElementById(`resetPass_${handle}`);
+      const status = document.getElementById("passcodeResetStatus");
+      if (!input || !status) return;
+      const newPass = input.value.trim();
+      if (newPass.length < 3) {
+        status.style.color = "#ef4444";
+        status.textContent = `❌ Passcode for ${displayName} must be at least 3 characters.`;
+        return;
+      }
+      status.style.color = "#ffd700";
+      status.textContent = `⏳ Resetting passcode for ${displayName}...`;
+      try {
+        const newHash = await sha256(newPass.toLowerCase());
+        await loadLiveExilesList();
+        livePasscodeData[handle] = newHash;
+        livePasscodeData.__EXILES_LIST__ = PROFILES_LIST;
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/sync_vault_item`, {
+          method: "POST",
+          headers: {
+            "apikey": SUPABASE_ANON_KEY,
+            "Authorization": `Bearer ${SUPABASE_ANON_KEY}`,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            p_name: "__GUILD_PASSCODES__",
+            p_data: livePasscodeData,
+            p_write_key: GUILD_WRITE_KEY
+          })
+        });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        input.value = "";
+        status.style.color = "#2ecc71";
+        status.textContent = `✅ Passcode for "${displayName}" updated on Guild Vault Server!`;
+      } catch (err) {
+        console.error(err);
+        status.style.color = "#ef4444";
+        status.textContent = `❌ Failed to reset passcode for ${displayName}.`;
+      }
+    }
+
+    async function removeCustomExile(handle, displayName) {
+      if (CORE_EXILES.includes(handle)) return;
+      if (!confirm(`Remove custom guild account "${displayName}"?`)) return;
+      const status = document.getElementById("passcodeResetStatus");
+      if (status) {
+        status.style.color = "#ffd700";
+        status.textContent = `⏳ Removing "${displayName}"...`;
+      }
+      try {
+        await loadLiveExilesList();
+        PROFILES_LIST = PROFILES_LIST.filter((p) => p.toLowerCase() !== handle);
+        delete livePasscodeData[handle];
+        livePasscodeData.__EXILES_LIST__ = PROFILES_LIST;
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/sync_vault_item`, {
+          method: "POST",
+          headers: {
+            "apikey": SUPABASE_ANON_KEY,
+            "Authorization": `Bearer ${SUPABASE_ANON_KEY}`,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            p_name: "__GUILD_PASSCODES__",
+            p_data: livePasscodeData,
+            p_write_key: GUILD_WRITE_KEY
+          })
+        });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        if (status) {
+          status.style.color = "#2ecc71";
+          status.textContent = `✅ Custom account "${displayName}" removed.`;
+        }
+        renderPlayerTabs();
+        renderExileAccountsManager();
+      } catch (err) {
+        console.error(err);
+        if (status) {
+          status.style.color = "#ef4444";
+          status.textContent = `❌ Failed to remove "${displayName}".`;
+        }
       }
     }
   </script>
