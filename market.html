@@ -46,17 +46,23 @@
       </div>
       <div class="economy-ticker" id="economyTicker">
         <div class="ticker-chip"><span class="ticker-label">League</span><span class="ticker-val" id="leagueName">Conquerors of Wraeclast</span></div>
-        <div class="ticker-chip"><span class="ticker-label">Divine</span><span class="ticker-val text-gold" id="divRate">~20c</span></div>
-        <div class="ticker-chip"><span class="ticker-label">Trade Filter</span><span class="ticker-val text-emerald">securable</span></div>
+        <div class="ticker-chip"><span class="ticker-label">1 Divine</span><span class="ticker-val text-gold" id="divRate">~19.6c · 353 Ex</span></div>
+        <div class="ticker-chip ticker-clickable" id="tickerTopBoom" title="Click to open Live Economy &amp; Movers"><span class="ticker-label">🔥 Top Boom</span><span class="ticker-val text-emerald" id="topBoomVal">Loading...</span></div>
+        <div class="ticker-chip ticker-clickable" id="tickerTopBust" title="Click to open Live Economy &amp; Movers"><span class="ticker-label">🧊 Top Bust</span><span class="ticker-val text-crimson" id="topBustVal">Loading...</span></div>
       </div>
     </section>
 
-    <!-- Primary 4-Tab Bar (Price Checker is Main Default Tab) -->
+    <!-- Primary 5-Tab Bar (Price Checker is Main Default Tab) -->
     <div class="suite-tabs" role="tablist" aria-label="Market Suite Sections">
       <button class="suite-tab active" role="tab" aria-selected="true" aria-controls="panel-price" id="tab-price" data-tab="price">
         <span class="tab-icon">💎</span>
         <span class="tab-text">Smart Price Checker</span>
         <span class="tab-tag">Main</span>
+      </button>
+      <button class="suite-tab" role="tab" aria-selected="false" aria-controls="panel-economy" id="tab-economy" data-tab="economy">
+        <span class="tab-icon">📈</span>
+        <span class="tab-text">Live Economy &amp; Movers</span>
+        <span class="tab-tag tab-tag-emerald">Live</span>
       </button>
       <button class="suite-tab" role="tab" aria-selected="false" aria-controls="panel-search" id="tab-search" data-tab="search">
         <span class="tab-icon">⚖️</span>
@@ -96,6 +102,10 @@
               <span>Min Roll Threshold: <strong id="rollPctDisplay" class="text-gold">80%</strong></span>
               <input type="range" id="rollPctSlider" min="50" max="100" step="5" value="80">
             </label>
+            <label class="exact-base-toggle" title="For Rares, searching by Item Category finds 10x more comps than locking exact base type">
+              <input type="checkbox" id="lockExactBase">
+              <span>Lock Exact Base</span>
+            </label>
             <div class="buyout-lock">
               <span class="dot-emerald"></span> Instant Buyout Locked (<code>securable</code>)
             </div>
@@ -134,7 +144,97 @@
     </section>
 
     <!-- =================================================================== -->
-    <!-- TAB 2: AI WEIGHTED TRADE SEARCH (INSTANT BUYOUT ONLY)               -->
+    <!-- TAB 2: LIVE ECONOMY, 7-DAY PRICE GRAPH & BOOM/BUST RADAR            -->
+    <!-- =================================================================== -->
+    <section id="panel-economy" class="suite-panel" role="tabpanel" aria-labelledby="tab-economy" hidden>
+      <!-- Boom & Bust Radar -->
+      <div class="two-col-grid" style="margin-bottom:18px;">
+        <div class="glass-card radar-card-boom">
+          <div class="card-head">
+            <h2>🔥 Booming Radar (Hold / Farm Signal)</h2>
+            <span class="muted-small" id="ecoUpdatedLabel">Syncing poe.ninja...</span>
+          </div>
+          <div id="boomRadarList" class="mover-list"></div>
+        </div>
+
+        <div class="glass-card radar-card-bust">
+          <div class="card-head">
+            <h2>🧊 Busting Radar (Sell / Wait Signal)</h2>
+            <span class="muted-small">Filtered: Volume ≥ 50 Div</span>
+          </div>
+          <div id="bustRadarList" class="mover-list"></div>
+        </div>
+      </div>
+
+      <!-- Interactive 7-Day Price Graph + Filterable Commodity Table -->
+      <div class="two-col-grid">
+        <div class="glass-card">
+          <div class="card-head">
+            <div>
+              <h2 id="chartItemTitle">7-Day Price Trajectory</h2>
+              <span class="muted-small" id="chartItemSub">Click any commodity or mover to inspect its 7-day trend</span>
+            </div>
+            <span class="pill-badge pill-gold" id="chartSignalBadge">—</span>
+          </div>
+          <div id="priceChartWrap" class="price-chart-wrap">
+            <svg id="priceChartSvg" viewBox="0 0 560 220" preserveAspectRatio="none"></svg>
+          </div>
+          <div class="chart-stats-row" id="chartStatsRow"></div>
+        </div>
+
+        <div class="glass-card">
+          <div class="card-head">
+            <h2>Live Commodity &amp; Currency Ticker</h2>
+            <div class="inline-pair" style="max-width:200px;">
+              <button class="btn-mini active-unit" id="btnUnitChaos">Chaos</button>
+              <button class="btn-mini btn-ghost" id="btnUnitDiv">Divine</button>
+            </div>
+          </div>
+
+          <div class="eco-filters-bar">
+            <input type="search" id="ecoSearchInput" class="tree-search" style="flex:1;min-width:160px;" placeholder="Filter (e.g. Atalui, Omen, Divine, Rune, Essence)...">
+            <select id="ecoCatFilter" class="eco-select">
+              <option value="ALL">All Categories (13)</option>
+              <option value="Currency">Currencies</option>
+              <option value="LineageSupportGems">Unique Supports (Lineage)</option>
+              <option value="Ritual">Omens (Ritual)</option>
+              <option value="Runes">Runes</option>
+              <option value="SoulCores">Soul Cores</option>
+              <option value="Delirium">Delirium (Liquids)</option>
+              <option value="Essences">Essences</option>
+              <option value="Breach">Breach (Catalysts)</option>
+              <option value="Fragments">Fragments</option>
+              <option value="Abyss">Abyss</option>
+              <option value="UncutGems">Uncut Gems</option>
+              <option value="Idols">Idols</option>
+            </select>
+            <select id="ecoSortFilter" class="eco-select">
+              <option value="vol">Sort: Volume</option>
+              <option value="div">Sort: Price</option>
+              <option value="chg_desc">Sort: 7d % Gainers</option>
+              <option value="chg_asc">Sort: 7d % Losers</option>
+            </select>
+          </div>
+
+          <div class="table-wrap eco-table-scroll">
+            <table class="weights-table eco-table">
+              <thead>
+                <tr>
+                  <th>Commodity</th>
+                  <th>Price</th>
+                  <th>7d %</th>
+                  <th>Vol (Div)</th>
+                </tr>
+              </thead>
+              <tbody id="ecoTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 3: AI WEIGHTED TRADE SEARCH (INSTANT BUYOUT ONLY)               -->
     <!-- =================================================================== -->
     <section id="panel-search" class="suite-panel" role="tabpanel" aria-labelledby="tab-search" hidden>
       <div class="two-col-grid">

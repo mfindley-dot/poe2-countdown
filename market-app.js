@@ -16,9 +16,12 @@
 
   // Global State
   const state = {
-    trade2Stats: {},      // normalized text -> { id, text }
+    trade2Stats: {},      // normalized text -> { id, t }
     skills: [],           // 419 PoE2 1.0 skills
     treeData: null,       // 5,458 PoE2 1.0 passive nodes
+    economy: null,        // live poe2_economy_live.json
+    ecoUnit: "chaos",     // "chaos" | "div"
+    selectedEcoItem: null,
     parsedItem: null,
     selectedModIndices: new Set(),
     weightedStats: [],
@@ -28,6 +31,46 @@
     weaponSet3: new Set(),
     activeStage: "base",
   };
+
+  const ITEM_CLASS_TO_TRADE2_CATEGORY = {
+    "Amulets": "accessory.amulet",
+    "Rings": "accessory.ring",
+    "Belts": "accessory.belt",
+    "Helmets": "armour.helmet",
+    "Body Armours": "armour.chest",
+    "Gloves": "armour.gloves",
+    "Boots": "armour.boots",
+    "Shields": "armour.shield",
+    "Bucklers": "armour.buckler",
+    "Foci": "armour.focus",
+    "Quivers": "armour.quiver",
+    "One Hand Swords": "weapon.onesword",
+    "Two Hand Swords": "weapon.twosword",
+    "One Hand Axes": "weapon.oneaxe",
+    "Two Hand Axes": "weapon.twoaxe",
+    "One Hand Maces": "weapon.onemace",
+    "Two Hand Maces": "weapon.twomace",
+    "Bows": "weapon.bow",
+    "Crossbows": "weapon.crossbow",
+    "Quarterstaves": "weapon.warstaff",
+    "Staves": "weapon.staff",
+    "Wands": "weapon.wand",
+    "Sceptres": "weapon.sceptre",
+    "Daggers": "weapon.dagger",
+    "Spears": "weapon.spear",
+    "Flails": "weapon.flail",
+    "Claws": "weapon.claw",
+    "Jewels": "jewel",
+  };
+
+  const CHASE_BASES = new Set([
+    "Dualstring Bow",
+    "Breach Ring",
+    "Solar Amulet",
+    "Heavy Belt",
+    "Siphoning Wand",
+    "Gothic Quarterstaff",
+  ]);
 
   // Sample PoE 2 (1.0) Items
   const SAMPLES = {
@@ -144,9 +187,32 @@ Item Level: 81
     return line
       .replace(/\s*\((implicit|enchant|rune|fractured|crafted|desecrated)\)\s*$/i, "")
       .replace(/[+-]?\d+(\.\d+)?/g, "#")
+      .replace(/\+#/g, "#")
       .replace(/\s+/g, " ")
       .trim()
       .toLowerCase();
+  }
+
+  function resolveTrade2Stat(line, isWeapon = false) {
+    const norm = normalizeMod(line);
+    if (isWeapon && state.trade2Stats[`${norm} (local)`]) {
+      return state.trade2Stats[`${norm} (local)`];
+    }
+    return state.trade2Stats[norm] || state.trade2Stats[`+${norm}`] || null;
+  }
+
+  function isDiscreteStat(line) {
+    const low = line.toLowerCase();
+    return low.includes("to level of") || low.includes("additional arrow") || low.includes("charm slot");
+  }
+
+  function isLocalWeaponDpsMod(line) {
+    const low = line.toLowerCase();
+    return (
+      low.includes("increased physical damage") ||
+      low.includes("increased attack speed") ||
+      /^adds \d+ to \d+ (?:physical|fire|cold|lightning) damage$/i.test(low)
+    );
   }
 
   function extractNumbers(line) {
@@ -226,7 +292,8 @@ Item Level: 81
 
         if (!isMeta && !/^(Corrupted|Unidentified|Mirrored|Split)$/i.test(line)) {
           const norm = normalizeMod(line);
-          const statMatch = state.trade2Stats[norm] || null;
+          const isWeap = (ITEM_CLASS_TO_TRADE2_CATEGORY[itemClass] || "").startsWith("weapon.");
+          const statMatch = resolveTrade2Stat(line, isWeap);
           const nums = extractNumbers(line);
           const avgVal = nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : null;
           mods.push({
@@ -236,17 +303,45 @@ Item Level: 81
             nums,
             avgVal,
             isImplicit: /\(implicit\)/i.test(line),
+            isDiscrete: isDiscreteStat(line),
+            isLocalDps: isWeap && isLocalWeaponDpsMod(line),
+            isEleRes: /\+?\d+%\s+to (?:fire|cold|lightning|all elemental) resistance/i.test(line) && !/\(implicit\)/i.test(line),
           });
         }
       }
     }
 
+    const tradeCategory = ITEM_CLASS_TO_TRADE2_CATEGORY[itemClass] || "";
     const pdps = aps && physMax ? Math.round(((physMin + physMax) / 2) * aps) : 0;
     const edps = aps && eleMax ? Math.round(((eleMin + eleMax) / 2) * aps) : 0;
     const tdps = pdps + edps;
 
+    // Synthesize Total Elemental Resistance pseudo mod when item has Fire/Cold/Lightning/All Ele Res
+    let totalEleRes = 0;
+    for (const m of mods) {
+      if (!m.isEleRes) continue;
+      const low = m.raw.toLowerCase();
+      if (low.includes("all elemental")) totalEleRes += (m.avgVal || 0) * 3;
+      else totalEleRes += m.avgVal || 0;
+    }
+    if (totalEleRes >= 25) {
+      mods.unshift({
+        raw: `Total Elemental Resistance: +${Math.round(totalEleRes)}% (pseudo rollup)`,
+        norm: "+#% total elemental resistance",
+        statId: "pseudo.pseudo_total_elemental_resistance",
+        nums: [Math.round(totalEleRes)],
+        avgVal: Math.round(totalEleRes),
+        isImplicit: false,
+        isDiscrete: false,
+        isLocalDps: false,
+        isEleRes: false,
+        isPseudo: true,
+      });
+    }
+
     return {
       itemClass,
+      tradeCategory,
       rarity,
       name,
       baseType,
@@ -263,11 +358,47 @@ Item Level: 81
     };
   }
 
+  function evaluateMetaSignals(item) {
+    const badges = [];
+    const allText = item.mods.map((m) => m.raw.toLowerCase()).join(" | ");
+    const isUnique = item.rarity.toLowerCase() === "unique";
+
+    if (isUnique) {
+      badges.push({ text: "High Reliability · Fixed Unique Rolls", warn: false });
+    } else if (item.tradeCategory.startsWith("weapon.") && (item.pdps >= 300 || item.tdps >= 350)) {
+      badges.push({ text: "Med-High Reliability · Weapon DPS + Chase Comps", warn: false });
+    } else {
+      badges.push({ text: "Rare Multi-Mod · Toggle mods if 0 comps", warn: true });
+    }
+
+    if (/\+[3-6] to level of all melee skills/.test(allText) || (item.tradeCategory === "accessory.amulet" && /\+[2-4] to level of all melee/.test(allText))) {
+      badges.push({ text: "🔥 Master at Arms 1.0 Meta Tax", warn: false });
+    }
+    if (/\+[4-6] to level of all projectile skills/.test(allText) || item.baseType === "Dualstring Bow") {
+      badges.push({ text: "🏹 Dualstring / Proj Meta Demand", warn: false });
+    }
+    if (/\+[4-6] to level of all (?:lightning|spell)/.test(allText)) {
+      badges.push({ text: "⚡ Spell / Archmage Meta Demand", warn: false });
+    }
+    if (/to spirit/.test(allText) && /\+\d+ to level of all minion/.test(allText)) {
+      badges.push({ text: "👻 Spirit / Minion Meta Demand", warn: false });
+    }
+    if (/chaos resistance/.test(allText)) {
+      badges.push({ text: "💀 Chaos Res Endgame Premium", warn: false });
+    }
+    if (!isUnique && item.mods.length <= 3 && item.tdps < 250) {
+      badges.push({ text: "⚠️ Starter Rare (1.0 High Supply)", warn: true });
+    }
+    return badges;
+  }
+
   function buildInstantBuyoutQuery(item, rollPct) {
+    const lockExactBase = document.getElementById("lockExactBase")?.checked;
     const query = {
       query: {
         status: { option: "securable" }, // INSTANT BUYOUT ONLY — NO WHISPER LISTINGS
         stats: [{ type: "and", filters: [] }],
+        filters: {},
       },
       sort: { price: "asc" },
     };
@@ -275,8 +406,14 @@ Item Level: 81
     if (item.rarity.toLowerCase() === "unique" && item.name) {
       query.query.name = item.name;
       if (item.baseType && item.baseType !== item.name) query.query.type = item.baseType;
-    } else if (item.baseType) {
-      query.query.type = item.baseType;
+    } else {
+      if (lockExactBase && item.baseType) {
+        query.query.type = item.baseType;
+      } else if (item.tradeCategory) {
+        query.query.filters.type_filters = { filters: { category: { option: item.tradeCategory } } };
+      } else if (item.baseType) {
+        query.query.type = item.baseType;
+      }
     }
 
     const ratio = rollPct / 100;
@@ -284,21 +421,20 @@ Item Level: 81
       if (!state.selectedModIndices.has(idx) || !m.statId) return;
       const filter = { id: m.statId };
       if (m.avgVal !== null && m.avgVal > 0) {
-        filter.value = { min: Math.max(1, Math.floor(m.avgVal * ratio)) };
+        const minVal = m.isDiscrete ? Math.round(m.avgVal) : Math.max(1, Math.floor(m.avgVal * ratio));
+        filter.value = { min: minVal };
       }
       query.query.stats[0].filters.push(filter);
     });
 
-    if (item.pdps > 0) {
-      query.query.filters = {
-        equipment_filters: {
-          filters: {
-            pdps: { min: Math.floor(item.pdps * ratio) },
-          },
-        },
-      };
+    if (item.tradeCategory.startsWith("weapon.") && (item.pdps > 0 || item.edps > 0)) {
+      const eq = {};
+      if (item.pdps >= item.edps && item.pdps > 0) eq.pdps = { min: Math.floor(item.pdps * ratio) };
+      else if (item.tdps > 0) eq.dps = { min: Math.floor(item.tdps * ratio) };
+      if (Object.keys(eq).length) query.query.filters.equipment_filters = { filters: eq };
     }
 
+    if (!Object.keys(query.query.filters).length) delete query.query.filters;
     return query;
   }
 
@@ -335,22 +471,39 @@ Item Level: 81
     if (item.evasion) metrics.push(`<span class="metric-pill">Evasion: ${item.evasion}</span>`);
     if (item.es) metrics.push(`<span class="metric-pill">ES: ${item.es}</span>`);
 
+    const metaBadges = evaluateMetaSignals(item)
+      .map((b) => `<span class="meta-badge ${b.warn ? "meta-badge-warn" : ""}">${escapeHtml(b.text)}</span>`)
+      .join("");
+
+    // Direct live economy lookup for Currencies / Lineage Support Gems
+    const liveMatch = state.economy?.items?.find(
+      (x) => x.name.toLowerCase() === (item.name || "").toLowerCase() || x.name.toLowerCase() === (item.baseType || "").toLowerCase()
+    );
+    const liveBadge = liveMatch
+      ? `<span class="metric-pill text-emerald">Live Exchange: ${liveMatch.div >= 1 ? `${liveMatch.div.toFixed(2)} Div` : `${liveMatch.chaos.toFixed(1)}c`} (${liveMatch.chg >= 0 ? "+" : ""}${liveMatch.chg}% 7d)</span>`
+      : "";
+
     summaryEl.className = "item-summary-box";
     summaryEl.innerHTML = `
       <div class="${titleClass}">${escapeHtml(item.name || item.baseType)}</div>
-      <div class="muted-small">${escapeHtml(item.baseType)} · ${escapeHtml(item.itemClass || item.rarity)}</div>
-      <div class="item-metrics">${metrics.join("")}</div>
+      <div class="muted-small">${escapeHtml(item.baseType)} · ${escapeHtml(item.itemClass || item.rarity)}${item.tradeCategory ? ` (<code>${escapeHtml(item.tradeCategory)}</code>)` : ""}</div>
+      <div class="item-metrics">${metrics.join("")}${liveBadge}</div>
+      <div class="meta-badges-row">${metaBadges}</div>
     `;
 
     modsEl.innerHTML = item.mods
       .map((m, idx) => {
         const checked = state.selectedModIndices.has(idx) ? "checked" : "";
-        const minVal =
-          m.avgVal !== null && m.avgVal > 0
-            ? `min ≥ ${Math.max(1, Math.floor((m.avgVal * rollPct) / 100))}`
-            : "exact";
-        const matchedTag = m.statId
-          ? `<span class="mod-min-val">${minVal}</span>`
+        let minLabel = "exact";
+        if (m.isDiscrete && m.avgVal !== null) {
+          minLabel = `exact ≥ ${Math.round(m.avgVal)}`;
+        } else if (m.avgVal !== null && m.avgVal > 0) {
+          minLabel = `min ≥ ${Math.max(1, Math.floor((m.avgVal * rollPct) / 100))}`;
+        }
+        const matchedTag = m.isLocalDps
+          ? `<span class="muted-small">covered by DPS</span>`
+          : m.statId
+          ? `<span class="mod-min-val">${minLabel}</span>`
           : `<span class="muted-small">unmapped</span>`;
         return `
           <div class="mod-row">
@@ -385,9 +538,15 @@ Item Level: 81
     const analyze = () => {
       state.parsedItem = parsePoe2Item(input.value);
       state.selectedModIndices.clear();
+      const lockBaseCb = document.getElementById("lockExactBase");
       if (state.parsedItem) {
+        if (lockBaseCb) lockBaseCb.checked = CHASE_BASES.has(state.parsedItem.baseType);
+        const hasPseudoEle = state.parsedItem.mods.some((m) => m.isEleRes) && state.parsedItem.mods.some((m) => m.isPseudo);
         state.parsedItem.mods.forEach((m, idx) => {
-          if (m.statId) state.selectedModIndices.add(idx);
+          if (!m.statId) return;
+          if (m.isLocalDps) return; // covered by weapon pDPS / tDPS
+          if (hasPseudoEle && m.isEleRes) return; // covered by Total Elemental Resistance pseudo
+          state.selectedModIndices.add(idx);
         });
       }
       renderParsedItem();
@@ -441,8 +600,10 @@ Item Level: 81
       body.textContent = "Querying Gemini via GLG secure Render proxy...";
 
       try {
+        const divChaos = state.economy?.rates?.chaos || 19.6;
+        const divEx = state.economy?.rates?.exalted || 353;
         const text = await callGeminiProxy(
-          `Appraise this Path of Exile 2 (Patch 1.0 - Conquerors of Wraeclast) item for Instant Buyout market value (in Chaos Orbs or Divine Orbs, assuming ~20 Chaos = 1 Divine). List: 1) Estimated Instant Buyout Price Range, 2) Key Value Drivers, 3) Best Build Archetypes, 4) Crafting/Rune Tip.\n\nITEM:\n${input.value}`,
+          `Appraise this Path of Exile 2 (Patch 1.0 - Conquerors of Wraeclast) item for Instant Buyout market value.\nLIVE EXCHANGE RATES: 1 Divine Orb = ${divChaos} Chaos Orbs = ${divEx} Exalted Orbs.\nNote: 1.0 has high population inflation — starter rares sell for 1-5c while top-end chase breakpoints (+3/+4/+5 skills, high pDPS, Master at Arms swords, Dualstring bows, Chaos Res) command heavy meta tax.\nList: 1) Estimated Instant Buyout Price Range, 2) Key Value Drivers, 3) Best 1.0 Build Archetypes, 4) Crafting/Rune Tip.\n\nITEM:\n${input.value}`,
           "You are an expert Path of Exile 2 (1.0 Conquerors of Wraeclast) trade appraiser. Never confuse PoE 1 mechanics with PoE 2. Be concise, practical, and give realistic Instant Buyout prices."
         );
         badge.textContent = "Appraisal Ready";
@@ -1284,18 +1445,225 @@ Item Level: 81
   }
 
   // =========================================================================
-  // 7. STATIC DATA LOADER (PoE 2 1.0 JSON PACKS)
+  // 7. LIVE ECONOMY, 7-DAY SVG PRICE GRAPH & BOOM/BUST RADAR
+  // =========================================================================
+  function formatEcoPrice(item, unit = state.ecoUnit) {
+    if (unit === "div") return `${item.div >= 1 ? item.div.toFixed(2) : item.div.toFixed(3)} Div`;
+    return item.chaos >= 100 ? `${Math.round(item.chaos).toLocaleString()}c` : `${item.chaos.toFixed(1)}c`;
+  }
+
+  function renderMiniSparkSvg(points, isUp) {
+    const clean = (points || []).filter((v) => typeof v === "number");
+    if (clean.length < 2) return `<svg width="64" height="22"></svg>`;
+    const min = Math.min(...clean);
+    const max = Math.max(...clean);
+    const span = max - min || 1;
+    const coords = clean
+      .map((v, i) => {
+        const x = (i / (clean.length - 1)) * 60 + 2;
+        const y = 20 - ((v - min) / span) * 16 - 2;
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      })
+      .join(" ");
+    const color = isUp ? "#34d399" : "#f87171";
+    return `<svg width="64" height="22" viewBox="0 0 64 22"><polyline fill="none" stroke="${color}" stroke-width="1.8" points="${coords}"/></svg>`;
+  }
+
+  function renderPriceChart(item) {
+    if (!item) return;
+    state.selectedEcoItem = item;
+    document.getElementById("chartItemTitle").textContent = item.name;
+    document.getElementById("chartItemSub").textContent = `${item.cat} · 7-Day PoE 2 (1.0) Currency Exchange Trajectory`;
+
+    const badge = document.getElementById("chartSignalBadge");
+    if (item.chg >= 30) {
+      badge.textContent = "🔥 Strong Uptrend (Hold / Farm)";
+      badge.className = "pill-badge pill-emerald";
+    } else if (item.chg <= -25) {
+      badge.textContent = "🧊 Cooling / Dropping (Sell / Wait)";
+      badge.className = "pill-badge pill-gold";
+    } else {
+      badge.textContent = "⚖️ Stable Benchmark";
+      badge.className = "pill-badge pill-gold";
+    }
+
+    const svg = document.getElementById("priceChartSvg");
+    const rawPts = (item.spark || []).filter((v) => typeof v === "number");
+    const pts = rawPts.length >= 2 ? rawPts : [0, item.chg || 0];
+    // Reconstruct approximate 7-day Chaos price curve from % change series
+    const endPct = pts[pts.length - 1] || 0;
+    const baseChaos = item.chaos / Math.max(0.05, 1 + endPct / 100);
+    const priceSeries = pts.map((p) => Math.max(0.01, baseChaos * (1 + p / 100)));
+
+    const minP = Math.min(...priceSeries);
+    const maxP = Math.max(...priceSeries);
+    const span = maxP - minP || 1;
+    const W = 560, H = 220, padX = 18, padY = 22;
+
+    const xy = priceSeries.map((val, i) => {
+      const x = padX + (i / (priceSeries.length - 1)) * (W - padX * 2);
+      const y = H - padY - ((val - minP) / span) * (H - padY * 2);
+      return [x, y];
+    });
+
+    const linePts = xy.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+    const areaPts = `${padX},${H - padY} ${linePts} ${W - padX},${H - padY}`;
+    const isUp = item.chg >= 0;
+    const stroke = isUp ? "#34d399" : "#f87171";
+    const fill = isUp ? "rgba(52,211,153,0.16)" : "rgba(248,113,113,0.16)";
+
+    svg.innerHTML = `
+      <line x1="${padX}" y1="${padY}" x2="${W - padX}" y2="${padY}" stroke="rgba(255,255,255,0.07)" stroke-dasharray="4 4"/>
+      <line x1="${padX}" y1="${H / 2}" x2="${W - padX}" y2="${H / 2}" stroke="rgba(255,255,255,0.07)" stroke-dasharray="4 4"/>
+      <line x1="${padX}" y1="${H - padY}" x2="${W - padX}" y2="${H - padY}" stroke="rgba(255,255,255,0.12)"/>
+      <polygon fill="${fill}" points="${areaPts}"/>
+      <polyline fill="none" stroke="${stroke}" stroke-width="2.6" stroke-linejoin="round" points="${linePts}"/>
+      ${xy.map(([x, y]) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.5" fill="${stroke}"/>`).join("")}
+      <text x="${padX}" y="14" fill="#a8a29e" font-size="11">High: ${maxP.toFixed(1)}c</text>
+      <text x="${W - padX}" y="14" text-anchor="end" fill="${stroke}" font-size="11" font-weight="700">Now: ${item.chaos.toFixed(1)}c (${item.chg >= 0 ? "+" : ""}${item.chg}%)</text>
+      <text x="${padX}" y="${H - 5}" fill="#a8a29e" font-size="11">Low: ${minP.toFixed(1)}c</text>
+      <text x="${W - padX}" y="${H - 5}" text-anchor="end" fill="#a8a29e" font-size="11">7 Days Ago → Today</text>
+    `;
+
+    document.getElementById("chartStatsRow").innerHTML = `
+      <div class="stat-tile"><span class="stat-k">Divine Price</span><span class="stat-v text-gold">${item.div.toFixed(2)} Div</span></div>
+      <div class="stat-tile"><span class="stat-k">Chaos Price</span><span class="stat-v">${item.chaos.toFixed(1)}c</span></div>
+      <div class="stat-tile"><span class="stat-k">7-Day Move</span><span class="stat-v ${isUp ? "text-emerald" : "text-crimson"}">${item.chg >= 0 ? "+" : ""}${item.chg}%</span></div>
+      <div class="stat-tile"><span class="stat-k">Volume</span><span class="stat-v">${Math.round(item.vol).toLocaleString()} Div</span></div>
+    `;
+  }
+
+  function renderEconomyTable() {
+    if (!state.economy) return;
+    const q = (document.getElementById("ecoSearchInput").value || "").trim().toLowerCase();
+    const cat = document.getElementById("ecoCatFilter").value;
+    const sortBy = document.getElementById("ecoSortFilter").value;
+
+    let list = state.economy.items || [];
+    if (cat !== "ALL") list = list.filter((x) => x.cat === cat);
+    if (q) list = list.filter((x) => x.name.toLowerCase().includes(q) || x.cat.toLowerCase().includes(q));
+
+    list = [...list];
+    if (sortBy === "div") list.sort((a, b) => b.div - a.div);
+    else if (sortBy === "chg_desc") list.sort((a, b) => b.chg - a.chg);
+    else if (sortBy === "chg_asc") list.sort((a, b) => a.chg - b.chg);
+    else list.sort((a, b) => b.vol - a.vol);
+
+    const tbody = document.getElementById("ecoTableBody");
+    tbody.innerHTML = list
+      .slice(0, 80)
+      .map(
+        (x) => `
+        <tr data-eco-id="${escapeHtml(x.id)}">
+          <td><strong>${escapeHtml(x.name)}</strong><div class="mover-cat">${escapeHtml(x.cat)}</div></td>
+          <td class="mover-price">${formatEcoPrice(x)}</td>
+          <td><span class="mover-chg ${x.chg >= 0 ? "chg-up" : "chg-down"}">${x.chg >= 0 ? "+" : ""}${x.chg}%</span></td>
+          <td class="mover-price">${Math.round(x.vol).toLocaleString()}</td>
+        </tr>
+      `
+      )
+      .join("");
+
+    tbody.querySelectorAll("tr").forEach((tr) => {
+      tr.addEventListener("click", () => {
+        const found = state.economy.items.find((x) => x.id === tr.dataset.ecoId);
+        if (found) renderPriceChart(found);
+      });
+    });
+  }
+
+  function renderEconomyDashboard() {
+    const eco = state.economy;
+    if (!eco) return;
+
+    document.getElementById("divRate").textContent = `${eco.rates.chaos}c · ${Math.round(eco.rates.exalted)} Ex`;
+    const updatedDate = eco.updatedAt ? new Date(eco.updatedAt).toLocaleString() : "Live";
+    document.getElementById("ecoUpdatedLabel").textContent = `Updated: ${updatedDate}`;
+
+    if (eco.booming?.length) {
+      const top = eco.booming[0];
+      document.getElementById("topBoomVal").textContent = `${top.name} (+${top.chg}%)`;
+    }
+    if (eco.busting?.length) {
+      const bot = eco.busting[0];
+      document.getElementById("topBustVal").textContent = `${bot.name} (${bot.chg}%)`;
+    }
+
+    const renderMoverList = (elId, arr, isUp) => {
+      const el = document.getElementById(elId);
+      el.innerHTML = (arr || [])
+        .map(
+          (x) => `
+          <div class="mover-row" data-eco-id="${escapeHtml(x.id)}">
+            <div><div class="mover-name">${escapeHtml(x.name)}</div><div class="mover-cat">${escapeHtml(x.cat)} · Vol ${Math.round(x.vol)} Div</div></div>
+            ${renderMiniSparkSvg(x.spark, isUp)}
+            <div class="mover-price">${x.div >= 1 ? `${x.div.toFixed(2)} Div` : `${x.chaos.toFixed(1)}c`}</div>
+            <div class="mover-chg ${isUp ? "chg-up" : "chg-down"}">${x.chg >= 0 ? "+" : ""}${x.chg}%</div>
+          </div>
+        `
+        )
+        .join("");
+
+      el.querySelectorAll(".mover-row").forEach((row) => {
+        row.addEventListener("click", () => {
+          const found = eco.items.find((x) => x.id === row.dataset.ecoId);
+          if (found) renderPriceChart(found);
+        });
+      });
+    };
+
+    renderMoverList("boomRadarList", eco.booming, true);
+    renderMoverList("bustRadarList", eco.busting, false);
+    renderEconomyTable();
+
+    const defaultChartItem = eco.booming?.[0] || eco.spotlight?.[0] || eco.items?.[0];
+    if (defaultChartItem) renderPriceChart(defaultChartItem);
+  }
+
+  function initEconomyControls() {
+    document.getElementById("ecoSearchInput").addEventListener("input", renderEconomyTable);
+    document.getElementById("ecoCatFilter").addEventListener("change", renderEconomyTable);
+    document.getElementById("ecoSortFilter").addEventListener("change", renderEconomyTable);
+
+    const btnC = document.getElementById("btnUnitChaos");
+    const btnD = document.getElementById("btnUnitDiv");
+    btnC.addEventListener("click", () => {
+      state.ecoUnit = "chaos";
+      btnC.classList.add("active-unit");
+      btnC.classList.remove("btn-ghost");
+      btnD.classList.remove("active-unit");
+      btnD.classList.add("btn-ghost");
+      renderEconomyTable();
+    });
+    btnD.addEventListener("click", () => {
+      state.ecoUnit = "div";
+      btnD.classList.add("active-unit");
+      btnD.classList.remove("btn-ghost");
+      btnC.classList.remove("active-unit");
+      btnC.classList.add("btn-ghost");
+      renderEconomyTable();
+    });
+
+    const jumpToEco = () => document.getElementById("tab-economy")?.click();
+    document.getElementById("tickerTopBoom")?.addEventListener("click", jumpToEco);
+    document.getElementById("tickerTopBust")?.addEventListener("click", jumpToEco);
+  }
+
+  // =========================================================================
+  // 8. STATIC DATA LOADER (PoE 2 1.0 JSON PACKS)
   // =========================================================================
   async function loadDataPacks() {
     try {
-      const [statsRes, skillsRes, treeRes] = await Promise.all([
+      const [statsRes, skillsRes, treeRes, ecoRes] = await Promise.all([
         fetch("data/poe2_trade2_stats.json"),
         fetch("data/poe2_skills_1_0.json"),
         fetch("data/poe2_tree_1_0.json"),
+        fetch("data/poe2_economy_live.json"),
       ]);
 
       if (statsRes.ok) {
-        state.trade2Stats = await statsRes.json();
+        const statsJson = await statsRes.json();
+        state.trade2Stats = statsJson.stats || statsJson;
         document.getElementById("statMatchBadge").textContent = `${Object.keys(state.trade2Stats).length.toLocaleString()} PoE2 Trade2 stats ready`;
       }
       if (skillsRes.ok) {
@@ -1307,6 +1675,10 @@ Item Level: 81
       if (treeRes.ok) {
         state.treeData = await treeRes.json();
         if (treeRenderer) treeRenderer.setData(state.treeData);
+      }
+      if (ecoRes.ok) {
+        state.economy = await ecoRes.json();
+        renderEconomyDashboard();
       }
     } catch (err) {
       console.error("[GLG Market Suite] Failed to load data packs:", err);
@@ -1325,6 +1697,7 @@ Item Level: 81
   document.addEventListener("DOMContentLoaded", () => {
     initTabs();
     initPriceChecker();
+    initEconomyControls();
     initWeightedSearch();
     initBuildAndTree();
     initDamagePipeline();

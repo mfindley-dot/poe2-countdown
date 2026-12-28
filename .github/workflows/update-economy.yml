@@ -1,0 +1,36 @@
+name: Update PoE 2 Economy Snapshot
+
+on:
+  schedule:
+    - cron: '0 */2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  refresh-economy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Fetch live poe.ninja PoE 2 (1.0) economy snapshot
+        run: python scripts/update_economy.py
+
+      - name: Commit & push if economy changed
+        run: |
+          if git diff --quiet data/poe2_economy_live.json; then
+            echo "No economy changes."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/poe2_economy_live.json
+          git commit -m "chore(economy): refresh PoE 2 (1.0) live prices & movers"
+          git push

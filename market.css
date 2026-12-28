@@ -786,3 +786,127 @@ button:disabled {
   font-size: 0.76rem;
   color: var(--text-muted);
 }
+
+/* Live Economy, 7-Day Price Graph & Boom/Bust Radar */
+.text-crimson { color: var(--crimson); }
+.tab-tag-emerald {
+  background: rgba(52, 211, 153, 0.2);
+  color: var(--emerald);
+}
+.ticker-clickable {
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+.ticker-clickable:hover {
+  border-color: var(--gold);
+  transform: translateY(-1px);
+}
+.exact-base-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.radar-card-boom { border-color: rgba(52, 211, 153, 0.35); }
+.radar-card-bust { border-color: rgba(248, 113, 113, 0.35); }
+
+.mover-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+.mover-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+  font-size: 0.82rem;
+}
+.mover-row:hover {
+  background: rgba(212, 175, 55, 0.08);
+  border-color: rgba(212, 175, 55, 0.35);
+}
+.mover-name { font-weight: 600; color: var(--text-main); }
+.mover-cat { font-size: 0.7rem; color: var(--text-muted); }
+.mover-price { font-family: var(--font-mono); font-size: 0.78rem; text-align: right; }
+.mover-chg {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  min-width: 62px;
+  text-align: center;
+}
+.chg-up { background: rgba(52, 211, 153, 0.15); color: var(--emerald); }
+.chg-down { background: rgba(248, 113, 113, 0.15); color: var(--crimson); }
+
+.price-chart-wrap {
+  width: 100%;
+  height: 220px;
+  background: rgba(8, 7, 6, 0.85);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 10px;
+  box-sizing: border-box;
+}
+#priceChartSvg { width: 100%; height: 100%; display: block; }
+
+.chart-stats-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+.eco-filters-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.eco-select {
+  background: rgba(8, 7, 6, 0.9);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 6px 10px;
+  color: var(--text-main);
+  font-size: 0.8rem;
+}
+.eco-table-scroll { max-height: 270px; overflow-y: auto; }
+.eco-table tbody tr { cursor: pointer; }
+.eco-table tbody tr:hover { background: rgba(212, 175, 55, 0.08); }
+.active-unit {
+  background: rgba(212, 175, 55, 0.28) !important;
+  border-color: var(--gold) !important;
+  color: var(--gold-bright) !important;
+}
+.meta-badges-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.meta-badge {
+  font-size: 0.72rem;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(167, 139, 250, 0.14);
+  border: 1px solid rgba(167, 139, 250, 0.35);
+  color: #e9d5ff;
+}
+.meta-badge-warn {
+  background: rgba(251, 191, 36, 0.12);
+  border-color: rgba(251, 191, 36, 0.35);
+  color: #fde047;
+}
+
