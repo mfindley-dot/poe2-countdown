@@ -23,8 +23,11 @@
   --font-mono: 'JetBrains Mono', Consolas, monospace;
 }
 
-.market-body {
+body.market-body {
+  display: block !important;
+  width: 100%;
   margin: 0;
+  padding: 0;
   min-height: 100vh;
   background:
     radial-gradient(ellipse at 15% 0%, rgba(212, 175, 55, 0.10), transparent 50%),
@@ -32,7 +35,11 @@
     var(--bg-deep);
   color: var(--text-main);
   font-family: var(--font-body);
-  padding-top: 76px;
+}
+
+.market-body .sanctum-topbar .sanctum-nav-link,
+.market-body .sanctum-brand {
+  white-space: nowrap;
 }
 
 .market-header-badges {
@@ -65,9 +72,11 @@
 }
 
 .market-shell {
+  width: 100%;
   max-width: 1440px;
   margin: 0 auto;
-  padding: 18px 24px 48px;
+  padding: 24px clamp(16px, 3vw, 32px) 48px;
+  box-sizing: border-box;
 }
 
 /* Hero Strip */
@@ -775,9 +784,11 @@ button:disabled {
 }
 
 .market-footer {
+  width: 100%;
   max-width: 1440px;
   margin: 0 auto;
-  padding: 16px 24px 32px;
+  padding: 16px clamp(16px, 3vw, 32px) 32px;
+  box-sizing: border-box;
   border-top: 1px solid var(--border-subtle);
   display: flex;
   flex-wrap: wrap;
