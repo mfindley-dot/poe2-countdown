@@ -1,0 +1,1333 @@
+/* ==========================================================================
+   GLG Market & Damage Suite — PoE 2 (1.0 Conquerors of Wraeclast)
+   Client-side engine: Instant Buyout Trade2, Render Gemini Proxy,
+   PoB2 XML/Share-Code Importer, 60FPS Canvas Passive Tree, Damage Sandbox.
+   ========================================================================== */
+
+(() => {
+  "use strict";
+
+  const LEAGUE_NAME = "Conquerors of Wraeclast";
+  const TRADE2_BASE = `https://www.pathofexile.com/trade2/search/poe2/${encodeURIComponent(LEAGUE_NAME)}`;
+
+  // Secure Render Gemini Proxy (zero exposed API keys — same endpoint as vault.html)
+  const GEMINI_PROXY_URL = "https://ofa-online.onrender.com/api/glg-vault/functions/v1/generate-gemini";
+  const GEMINI_PUBLISHABLE_KEY = "sb_publishable_T8G6w3OtwXRG_cXd_-h9YQ_s8U9iDnx";
+
+  // Global State
+  const state = {
+    trade2Stats: {},      // normalized text -> { id, text }
+    skills: [],           // 419 PoE2 1.0 skills
+    treeData: null,       // 5,458 PoE2 1.0 passive nodes
+    parsedItem: null,
+    selectedModIndices: new Set(),
+    weightedStats: [],
+    allocatedNodes: new Set(),
+    weaponSet1: new Set(),
+    weaponSet2: new Set(),
+    weaponSet3: new Set(),
+    activeStage: "base",
+  };
+
+  // Sample PoE 2 (1.0) Items
+  const SAMPLES = {
+    sword: `Item Class: One Hand Swords
+Rarity: Rare
+Viper Edge
+Sable Sword
+--------
+Quality: +20% (augmented)
+Physical Damage: 168-312 (augmented)
+Critical Hit Chance: 6.50%
+Attacks per Second: 1.55
+--------
+Requirements:
+Level: 72
+Str: 98
+Dex: 112
+--------
+Item Level: 81
+--------
++3 to Level of all Melee Skills
+142% increased Physical Damage
+Adds 24 to 48 Physical Damage
++22% to Critical Damage Bonus
+16% increased Attack Speed`,
+
+    ring: `Item Class: Rings
+Rarity: Rare
+Storm Band
+Prismatic Ring
+--------
+Item Level: 80
+--------
++10% to all Elemental Resistances (implicit)
+--------
++78 to maximum Life
+Adds 12 to 24 Physical Damage to Attacks
++38% to Cold Resistance
++34% to Lightning Resistance
++21% to Chaos Resistance`,
+
+    jewel: `Item Class: Jewels
+Rarity: Rare
+Crimson Heart
+Ruby
+--------
+Item Level: 81
+--------
+14% increased Melee Damage
+12% increased Damage with Swords
+15% increased Magnitude of Bleeding you inflict
++12% to Critical Damage Bonus`,
+  };
+
+  // =========================================================================
+  // 1. TAB NAVIGATION
+  // =========================================================================
+  function initTabs() {
+    const tabs = document.querySelectorAll(".suite-tab");
+    const panels = document.querySelectorAll(".suite-panel");
+
+    tabs.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const target = btn.dataset.tab;
+        tabs.forEach((t) => {
+          const active = t.dataset.tab === target;
+          t.classList.toggle("active", active);
+          t.setAttribute("aria-selected", String(active));
+        });
+        panels.forEach((p) => {
+          const active = p.id === `panel-${target}`;
+          p.classList.toggle("active", active);
+          p.hidden = !active;
+        });
+        if (target === "build" && treeRenderer) {
+          requestAnimationFrame(() => treeRenderer.resizeAndDraw());
+        }
+      });
+    });
+  }
+
+  // =========================================================================
+  // 2. SECURE GEMINI PROXY HELPER (NO EXPOSED API KEYS)
+  // =========================================================================
+  async function callGeminiProxy(prompt, systemInstruction, model = "gemini-3.5-flash-lite") {
+    const resp = await fetch(GEMINI_PROXY_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: GEMINI_PUBLISHABLE_KEY,
+        Authorization: `Bearer ${GEMINI_PUBLISHABLE_KEY}`,
+      },
+      body: JSON.stringify({
+        prompt,
+        systemInstruction,
+        model,
+      }),
+    });
+    if (!resp.ok) {
+      throw new Error(`Gemini proxy HTTP ${resp.status}`);
+    }
+    const data = await resp.json();
+    return (
+      data?.candidates?.[0]?.content?.parts?.[0]?.text ||
+      data?.text ||
+      "No response text returned."
+    );
+  }
+
+  // =========================================================================
+  // 3. POE 2 ITEM PARSER & INSTANT BUYOUT TRADE2 QUERY BUILDER
+  // =========================================================================
+  function normalizeMod(line) {
+    return line
+      .replace(/\s*\((implicit|enchant|rune|fractured|crafted|desecrated)\)\s*$/i, "")
+      .replace(/[+-]?\d+(\.\d+)?/g, "#")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+  }
+
+  function extractNumbers(line) {
+    const matches = line.match(/-?\d+(\.\d+)?/g);
+    return matches ? matches.map(Number) : [];
+  }
+
+  function parsePoe2Item(rawText) {
+    const clean = rawText.replace(/\r/g, "").trim();
+    if (!clean) return null;
+    const sections = clean.split(/--------+/g).map((s) => s.trim()).filter(Boolean);
+    const headerLines = sections[0].split("\n").map((l) => l.trim()).filter(Boolean);
+
+    let itemClass = "";
+    let rarity = "Rare";
+    let name = "";
+    let baseType = "";
+
+    const restHeader = [];
+    for (const line of headerLines) {
+      if (line.startsWith("Item Class:")) itemClass = line.replace("Item Class:", "").trim();
+      else if (line.startsWith("Rarity:")) rarity = line.replace("Rarity:", "").trim();
+      else restHeader.push(line);
+    }
+    if (restHeader.length >= 2) {
+      name = restHeader[0];
+      baseType = restHeader[1];
+    } else if (restHeader.length === 1) {
+      name = restHeader[0];
+      baseType = restHeader[0];
+    }
+
+    let ilvl = null;
+    let aps = null;
+    let physMin = 0, physMax = 0;
+    let eleMin = 0, eleMax = 0;
+    let critChance = null;
+    let armour = 0, evasion = 0, es = 0;
+    const mods = [];
+
+    for (let i = 1; i < sections.length; i++) {
+      const lines = sections[i].split("\n").map((l) => l.trim()).filter(Boolean);
+      const isMeta = lines.some((l) =>
+        /^(Requirements:|Item Level:|Quality:|Physical Damage:|Elemental Damage:|Critical Hit Chance:|Attacks per Second:|Armour:|Evasion Rating:|Energy Shield:|Sockets:|Spirit:)/i.test(l)
+      );
+
+      for (const line of lines) {
+        if (/^Item Level:\s*(\d+)/i.test(line)) {
+          ilvl = parseInt(RegExp.$1, 10);
+          continue;
+        }
+        if (/^Attacks per Second:\s*([\d.]+)/i.test(line)) {
+          aps = parseFloat(RegExp.$1);
+          continue;
+        }
+        if (/^Physical Damage:\s*(\d+)-(\d+)/i.test(line)) {
+          physMin = parseInt(RegExp.$1, 10);
+          physMax = parseInt(RegExp.$2, 10);
+          continue;
+        }
+        if (/^Elemental Damage:\s*(.+)/i.test(line)) {
+          const pairs = RegExp.$1.match(/(\d+)-(\d+)/g) || [];
+          for (const p of pairs) {
+            const [a, b] = p.split("-").map(Number);
+            eleMin += a;
+            eleMax += b;
+          }
+          continue;
+        }
+        if (/^Critical Hit Chance:\s*([\d.]+)%/i.test(line)) {
+          critChance = parseFloat(RegExp.$1);
+          continue;
+        }
+        if (/^Armour:\s*(\d+)/i.test(line)) { armour = parseInt(RegExp.$1, 10); continue; }
+        if (/^Evasion Rating:\s*(\d+)/i.test(line)) { evasion = parseInt(RegExp.$1, 10); continue; }
+        if (/^Energy Shield:\s*(\d+)/i.test(line)) { es = parseInt(RegExp.$1, 10); continue; }
+
+        if (!isMeta && !/^(Corrupted|Unidentified|Mirrored|Split)$/i.test(line)) {
+          const norm = normalizeMod(line);
+          const statMatch = state.trade2Stats[norm] || null;
+          const nums = extractNumbers(line);
+          const avgVal = nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : null;
+          mods.push({
+            raw: line,
+            norm,
+            statId: statMatch ? statMatch.id : null,
+            nums,
+            avgVal,
+            isImplicit: /\(implicit\)/i.test(line),
+          });
+        }
+      }
+    }
+
+    const pdps = aps && physMax ? Math.round(((physMin + physMax) / 2) * aps) : 0;
+    const edps = aps && eleMax ? Math.round(((eleMin + eleMax) / 2) * aps) : 0;
+    const tdps = pdps + edps;
+
+    return {
+      itemClass,
+      rarity,
+      name,
+      baseType,
+      ilvl,
+      aps,
+      critChance,
+      pdps,
+      edps,
+      tdps,
+      armour,
+      evasion,
+      es,
+      mods,
+    };
+  }
+
+  function buildInstantBuyoutQuery(item, rollPct) {
+    const query = {
+      query: {
+        status: { option: "securable" }, // INSTANT BUYOUT ONLY — NO WHISPER LISTINGS
+        stats: [{ type: "and", filters: [] }],
+      },
+      sort: { price: "asc" },
+    };
+
+    if (item.rarity.toLowerCase() === "unique" && item.name) {
+      query.query.name = item.name;
+      if (item.baseType && item.baseType !== item.name) query.query.type = item.baseType;
+    } else if (item.baseType) {
+      query.query.type = item.baseType;
+    }
+
+    const ratio = rollPct / 100;
+    item.mods.forEach((m, idx) => {
+      if (!state.selectedModIndices.has(idx) || !m.statId) return;
+      const filter = { id: m.statId };
+      if (m.avgVal !== null && m.avgVal > 0) {
+        filter.value = { min: Math.max(1, Math.floor(m.avgVal * ratio)) };
+      }
+      query.query.stats[0].filters.push(filter);
+    });
+
+    if (item.pdps > 0) {
+      query.query.filters = {
+        equipment_filters: {
+          filters: {
+            pdps: { min: Math.floor(item.pdps * ratio) },
+          },
+        },
+      };
+    }
+
+    return query;
+  }
+
+  function renderParsedItem() {
+    const item = state.parsedItem;
+    const summaryEl = document.getElementById("parsedItemSummary");
+    const modsEl = document.getElementById("parsedModsList");
+    const rollPct = Number(document.getElementById("rollPctSlider").value);
+
+    if (!item) {
+      summaryEl.className = "item-summary-box empty-state";
+      summaryEl.textContent = "Paste an item on the left (or click a Sample button) to inspect its DPS, defenses, matched PoE2 Trade2 stat IDs, and Instant Buyout search filters.";
+      modsEl.innerHTML = "";
+      document.getElementById("btnOpenTrade2").disabled = true;
+      document.getElementById("btnCopyTradeJson").disabled = true;
+      document.getElementById("btnAiAppraise").disabled = true;
+      return;
+    }
+
+    const titleClass =
+      item.rarity.toLowerCase() === "unique"
+        ? "item-title-unique"
+        : item.rarity.toLowerCase() === "magic"
+        ? "item-title-magic"
+        : "item-title-rare";
+
+    const metrics = [];
+    if (item.ilvl) metrics.push(`<span class="metric-pill">iLvl ${item.ilvl}</span>`);
+    if (item.pdps) metrics.push(`<span class="metric-pill text-gold">pDPS: ${item.pdps}</span>`);
+    if (item.edps) metrics.push(`<span class="metric-pill">eDPS: ${item.edps}</span>`);
+    if (item.tdps && item.edps) metrics.push(`<span class="metric-pill text-emerald">tDPS: ${item.tdps}</span>`);
+    if (item.critChance) metrics.push(`<span class="metric-pill">Crit: ${item.critChance}%</span>`);
+    if (item.armour) metrics.push(`<span class="metric-pill">Armour: ${item.armour}</span>`);
+    if (item.evasion) metrics.push(`<span class="metric-pill">Evasion: ${item.evasion}</span>`);
+    if (item.es) metrics.push(`<span class="metric-pill">ES: ${item.es}</span>`);
+
+    summaryEl.className = "item-summary-box";
+    summaryEl.innerHTML = `
+      <div class="${titleClass}">${escapeHtml(item.name || item.baseType)}</div>
+      <div class="muted-small">${escapeHtml(item.baseType)} · ${escapeHtml(item.itemClass || item.rarity)}</div>
+      <div class="item-metrics">${metrics.join("")}</div>
+    `;
+
+    modsEl.innerHTML = item.mods
+      .map((m, idx) => {
+        const checked = state.selectedModIndices.has(idx) ? "checked" : "";
+        const minVal =
+          m.avgVal !== null && m.avgVal > 0
+            ? `min ≥ ${Math.max(1, Math.floor((m.avgVal * rollPct) / 100))}`
+            : "exact";
+        const matchedTag = m.statId
+          ? `<span class="mod-min-val">${minVal}</span>`
+          : `<span class="muted-small">unmapped</span>`;
+        return `
+          <div class="mod-row">
+            <label>
+              <input type="checkbox" data-mod-idx="${idx}" ${checked} ${m.statId ? "" : "disabled"}>
+              <span>${escapeHtml(m.raw)}</span>
+            </label>
+            ${matchedTag}
+          </div>
+        `;
+      })
+      .join("");
+
+    modsEl.querySelectorAll("input[type='checkbox']").forEach((cb) => {
+      cb.addEventListener("change", () => {
+        const idx = Number(cb.dataset.modIdx);
+        if (cb.checked) state.selectedModIndices.add(idx);
+        else state.selectedModIndices.delete(idx);
+      });
+    });
+
+    document.getElementById("btnOpenTrade2").disabled = false;
+    document.getElementById("btnCopyTradeJson").disabled = false;
+    document.getElementById("btnAiAppraise").disabled = false;
+  }
+
+  function initPriceChecker() {
+    const input = document.getElementById("itemPasteInput");
+    const slider = document.getElementById("rollPctSlider");
+    const pctDisplay = document.getElementById("rollPctDisplay");
+
+    const analyze = () => {
+      state.parsedItem = parsePoe2Item(input.value);
+      state.selectedModIndices.clear();
+      if (state.parsedItem) {
+        state.parsedItem.mods.forEach((m, idx) => {
+          if (m.statId) state.selectedModIndices.add(idx);
+        });
+      }
+      renderParsedItem();
+    };
+
+    document.getElementById("btnParseItem").addEventListener("click", analyze);
+    input.addEventListener("paste", () => setTimeout(analyze, 30));
+
+    slider.addEventListener("input", () => {
+      pctDisplay.textContent = `${slider.value}%`;
+      if (state.parsedItem) renderParsedItem();
+    });
+
+    document.querySelectorAll(".sample-btns [data-sample]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        input.value = SAMPLES[btn.dataset.sample] || "";
+        analyze();
+      });
+    });
+
+    document.getElementById("btnClearItem").addEventListener("click", () => {
+      input.value = "";
+      state.parsedItem = null;
+      document.getElementById("aiAppraisalBox").hidden = true;
+      renderParsedItem();
+    });
+
+    document.getElementById("btnOpenTrade2").addEventListener("click", () => {
+      if (!state.parsedItem) return;
+      const q = buildInstantBuyoutQuery(state.parsedItem, Number(slider.value));
+      const url = `${TRADE2_BASE}?q=${encodeURIComponent(JSON.stringify(q))}`;
+      window.open(url, "_blank", "noopener");
+    });
+
+    document.getElementById("btnCopyTradeJson").addEventListener("click", async () => {
+      if (!state.parsedItem) return;
+      const q = buildInstantBuyoutQuery(state.parsedItem, Number(slider.value));
+      await navigator.clipboard.writeText(JSON.stringify(q, null, 2));
+      const btn = document.getElementById("btnCopyTradeJson");
+      btn.textContent = "Copied Instant Buyout JSON ✓";
+      setTimeout(() => (btn.textContent = "Copy Trade2 JSON"), 1800);
+    });
+
+    document.getElementById("btnAiAppraise").addEventListener("click", async () => {
+      if (!state.parsedItem) return;
+      const box = document.getElementById("aiAppraisalBox");
+      const body = document.getElementById("aiAppraisalBody");
+      const badge = document.getElementById("aiEstPrice");
+      box.hidden = false;
+      badge.textContent = "Analyzing...";
+      body.textContent = "Querying Gemini via GLG secure Render proxy...";
+
+      try {
+        const text = await callGeminiProxy(
+          `Appraise this Path of Exile 2 (Patch 1.0 - Conquerors of Wraeclast) item for Instant Buyout market value (in Chaos Orbs or Divine Orbs, assuming ~20 Chaos = 1 Divine). List: 1) Estimated Instant Buyout Price Range, 2) Key Value Drivers, 3) Best Build Archetypes, 4) Crafting/Rune Tip.\n\nITEM:\n${input.value}`,
+          "You are an expert Path of Exile 2 (1.0 Conquerors of Wraeclast) trade appraiser. Never confuse PoE 1 mechanics with PoE 2. Be concise, practical, and give realistic Instant Buyout prices."
+        );
+        badge.textContent = "Appraisal Ready";
+        body.textContent = text;
+      } catch (err) {
+        badge.textContent = "Proxy Offline";
+        body.textContent = `Could not reach Render Gemini proxy (${err.message}). Your Instant Buyout Trade2 search button above still works directly!`;
+      }
+    });
+  }
+
+  // =========================================================================
+  // 4. TAB 2: AI WEIGHTED TRADE SEARCH (INSTANT BUYOUT ONLY)
+  // =========================================================================
+  const WEIGHT_PRESETS = {
+    phys_bleed: [
+      { text: "+# to Level of all Melee Skills", weight: 45 },
+      { text: "#% increased Physical Damage", weight: 1.0 },
+      { text: "+# to maximum Life", weight: 0.8 },
+      { text: "+#% to Chaos Resistance", weight: 1.5 },
+      { text: "#% increased Magnitude of Bleeding you inflict", weight: 1.4 },
+    ],
+    ele_attack: [
+      { text: "#% increased Elemental Damage with Attack Skills", weight: 1.2 },
+      { text: "#% increased Attack Speed", weight: 2.5 },
+      { text: "+#% to Critical Damage Bonus", weight: 1.6 },
+      { text: "+# to maximum Life", weight: 0.8 },
+      { text: "+#% to all Elemental Resistances", weight: 2.2 },
+    ],
+    spell_crit: [
+      { text: "+# to Level of all Spell Skills", weight: 45 },
+      { text: "#% increased Spell Damage", weight: 1.0 },
+      { text: "#% increased Cast Speed", weight: 2.5 },
+      { text: "+# to maximum Mana", weight: 0.6 },
+      { text: "+# to maximum Energy Shield", weight: 0.7 },
+    ],
+    minion_spirit: [
+      { text: "+# to Spirit", weight: 2.8 },
+      { text: "+# to Level of all Minion Skills", weight: 45 },
+      { text: "Minions deal #% increased Damage", weight: 1.2 },
+      { text: "+# to maximum Life", weight: 0.8 },
+      { text: "+#% to all Elemental Resistances", weight: 2.0 },
+    ],
+    res_life: [
+      { text: "+# to maximum Life", weight: 1.0 },
+      { text: "+#% to Fire Resistance", weight: 1.1 },
+      { text: "+#% to Cold Resistance", weight: 1.1 },
+      { text: "+#% to Lightning Resistance", weight: 1.1 },
+      { text: "+#% to Chaos Resistance", weight: 1.8 },
+    ],
+  };
+
+  function renderWeightsTable() {
+    const tbody = document.getElementById("weightsTableBody");
+    tbody.innerHTML = state.weightedStats
+      .map(
+        (row, idx) => `
+        <tr>
+          <td><input type="text" data-w-idx="${idx}" data-w-field="text" value="${escapeHtml(row.text)}"></td>
+          <td><input type="number" step="0.1" data-w-idx="${idx}" data-w-field="weight" value="${row.weight}"></td>
+          <td><button class="btn-mini btn-ghost" data-w-del="${idx}" title="Remove">×</button></td>
+        </tr>
+      `
+      )
+      .join("");
+
+    tbody.querySelectorAll("input").forEach((inp) => {
+      inp.addEventListener("input", () => {
+        const idx = Number(inp.dataset.wIdx);
+        const field = inp.dataset.wField;
+        state.weightedStats[idx][field] = field === "weight" ? Number(inp.value) : inp.value;
+      });
+    });
+
+    tbody.querySelectorAll("[data-w-del]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.weightedStats.splice(Number(btn.dataset.wDel), 1);
+        renderWeightsTable();
+      });
+    });
+  }
+
+  function buildWeightedTradeQuery() {
+    const slot = document.getElementById("wsSlot").value;
+    const maxPrice = Number(document.getElementById("wsMaxPrice").value) || 50;
+    const currency = document.getElementById("wsCurrency").value;
+    const minWeight = Number(document.getElementById("wsMinWeight").value) || 0;
+
+    const filters = [];
+    for (const row of state.weightedStats) {
+      const norm = normalizeMod(row.text);
+      const match = state.trade2Stats[norm];
+      if (match) {
+        filters.push({ id: match.id, value: { weight: Number(row.weight) || 1 } });
+      }
+    }
+
+    return {
+      query: {
+        status: { option: "securable" }, // INSTANT BUYOUT ONLY
+        filters: {
+          type_filters: { filters: { category: { option: slot } } },
+          trade_filters: {
+            filters: {
+              price: { max: maxPrice, option: currency },
+            },
+          },
+        },
+        stats: [
+          {
+            type: "weight",
+            value: { min: minWeight },
+            filters,
+          },
+        ],
+      },
+      sort: { "statgroup.0": "desc" },
+    };
+  }
+
+  function initWeightedSearch() {
+    const presetSel = document.getElementById("wsPreset");
+    const loadPreset = () => {
+      state.weightedStats = (WEIGHT_PRESETS[presetSel.value] || []).map((x) => ({ ...x }));
+      renderWeightsTable();
+    };
+    presetSel.addEventListener("change", loadPreset);
+    loadPreset();
+
+    document.getElementById("btnAddWeightRow").addEventListener("click", () => {
+      state.weightedStats.push({ text: "+# to maximum Life", weight: 1.0 });
+      renderWeightsTable();
+    });
+
+    document.getElementById("btnOpenWeightedTrade").addEventListener("click", () => {
+      const q = buildWeightedTradeQuery();
+      window.open(`${TRADE2_BASE}?q=${encodeURIComponent(JSON.stringify(q))}`, "_blank", "noopener");
+    });
+
+    document.getElementById("btnCopyWeightedJson").addEventListener("click", async () => {
+      const q = buildWeightedTradeQuery();
+      await navigator.clipboard.writeText(JSON.stringify(q, null, 2));
+      const btn = document.getElementById("btnCopyWeightedJson");
+      btn.textContent = "Copied ✓";
+      setTimeout(() => (btn.textContent = "Copy Trade2 JSON"), 1600);
+    });
+
+    document.getElementById("btnAiDesignWeights").addEventListener("click", async () => {
+      const goal = document.getElementById("wsAiGoal").value.trim() || "Best endgame upgrade for this slot";
+      const slot = document.getElementById("wsSlot").value;
+      const notesBox = document.getElementById("wsAiNotes");
+      const notesBody = document.getElementById("wsAiNotesBody");
+      notesBox.hidden = false;
+      notesBody.textContent = "Asking Gemini to design PoE 2 Instant Buyout stat weights...";
+
+      try {
+        const text = await callGeminiProxy(
+          `Design a PoE 2 (1.0) weighted Trade2 search for slot "${slot}" with goal: "${goal}". Give 5-7 exact PoE2 mod templates using # for numbers (e.g. "+# to maximum Life") with recommended numeric weights, and a brief 2-sentence explanation.`,
+          "You are a Path of Exile 2 (1.0) trade search architect. Keep answers concise and strictly PoE2."
+        );
+        notesBody.textContent = text;
+      } catch (err) {
+        notesBody.textContent = `Render Gemini proxy unavailable (${err.message}). You can still edit weights manually and open Instant Buyout Trade2.`;
+      }
+    });
+  }
+
+  // =========================================================================
+  // 5. TAB 3: BUILD IMPORTER + 60 FPS INTERACTIVE PASSIVE TREE VIEWER
+  // =========================================================================
+  class PassiveTreeRenderer {
+    constructor(canvas, wrap, tooltip) {
+      this.canvas = canvas;
+      this.ctx = canvas.getContext("2d");
+      this.wrap = wrap;
+      this.tooltip = tooltip;
+
+      this.nodes = {};
+      this.nodeList = [];
+      this.edges = [];
+      this.searchMatches = new Set();
+
+      this.camX = 0;
+      this.camY = 0;
+      this.scale = 0.045;
+      this.dragging = false;
+      this.lastX = 0;
+      this.lastY = 0;
+      this.hoveredNode = null;
+
+      this._bindEvents();
+    }
+
+    setData(treeJson) {
+      this.nodes = treeJson.nodes || {};
+      this.nodeList = Object.entries(this.nodes).map(([id, n]) => ({ id: Number(id), ...n }));
+      this.edges = [];
+      const seen = new Set();
+
+      for (const node of this.nodeList) {
+        if (!node.c) continue;
+        for (const targetId of node.c) {
+          const target = this.nodes[String(targetId)];
+          if (!target) continue;
+          const key = node.id < targetId ? `${node.id}-${targetId}` : `${targetId}-${node.id}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          this.edges.push([node, { id: targetId, ...target }]);
+        }
+      }
+
+      document.getElementById("treeStatsLabel").textContent = `${this.nodeList.length.toLocaleString()} nodes · PoE 2 v${treeJson.version || "1.0"}`;
+      this.resizeAndDraw();
+    }
+
+    _bindEvents() {
+      this.canvas.addEventListener("mousedown", (e) => {
+        this.dragging = true;
+        this.lastX = e.clientX;
+        this.lastY = e.clientY;
+      });
+      window.addEventListener("mouseup", () => (this.dragging = false));
+      window.addEventListener("mousemove", (e) => {
+        if (this.dragging) {
+          const dx = e.clientX - this.lastX;
+          const dy = e.clientY - this.lastY;
+          this.camX -= dx / this.scale;
+          this.camY -= dy / this.scale;
+          this.lastX = e.clientX;
+          this.lastY = e.clientY;
+          this.draw();
+        } else {
+          this._handleHover(e);
+        }
+      });
+
+      this.canvas.addEventListener(
+        "wheel",
+        (e) => {
+          e.preventDefault();
+          const factor = e.deltaY < 0 ? 1.15 : 0.87;
+          this.zoom(factor);
+        },
+        { passive: false }
+      );
+
+      window.addEventListener("resize", () => this.resizeAndDraw());
+    }
+
+    zoom(factor) {
+      this.scale = Math.min(0.45, Math.max(0.018, this.scale * factor));
+      this.draw();
+    }
+
+    resetView() {
+      this.camX = 0;
+      this.camY = 0;
+      this.scale = 0.045;
+      this.draw();
+    }
+
+    fitAllocated() {
+      const ids = Array.from(state.allocatedNodes);
+      if (!ids.length) return this.resetView();
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      let count = 0;
+      for (const id of ids) {
+        const n = this.nodes[String(id)];
+        if (!n) continue;
+        if (n.x < minX) minX = n.x;
+        if (n.x > maxX) maxX = n.x;
+        if (n.y < minY) minY = n.y;
+        if (n.y > maxY) maxY = n.y;
+        count++;
+      }
+      if (!count) return this.resetView();
+      this.camX = (minX + maxX) / 2;
+      this.camY = (minY + maxY) / 2;
+      const span = Math.max(maxX - minX, maxY - minY, 1200);
+      const minDim = Math.min(this.canvas.width, this.canvas.height) / (window.devicePixelRatio || 1);
+      this.scale = Math.min(0.28, Math.max(0.03, (minDim * 0.78) / span));
+      this.draw();
+    }
+
+    setSearch(query) {
+      this.searchMatches.clear();
+      const q = query.trim().toLowerCase();
+      if (q.length >= 2) {
+        for (const n of this.nodeList) {
+          const hay = `${n.n || ""} ${(n.s || []).join(" ")}`.toLowerCase();
+          if (hay.includes(q)) this.searchMatches.add(n.id);
+        }
+      }
+      this.draw();
+    }
+
+    resizeAndDraw() {
+      const rect = this.wrap.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const dpr = window.devicePixelRatio || 1;
+      this.canvas.width = Math.floor(rect.width * dpr);
+      this.canvas.height = Math.floor(rect.height * dpr);
+      this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      this.draw();
+    }
+
+    worldToScreen(wx, wy) {
+      const w = this.wrap.clientWidth;
+      const h = this.wrap.clientHeight;
+      return [(wx - this.camX) * this.scale + w / 2, (wy - this.camY) * this.scale + h / 2];
+    }
+
+    screenToWorld(sx, sy) {
+      const w = this.wrap.clientWidth;
+      const h = this.wrap.clientHeight;
+      return [(sx - w / 2) / this.scale + this.camX, (sy - h / 2) / this.scale + this.camY];
+    }
+
+    _handleHover(e) {
+      const rect = this.canvas.getBoundingClientRect();
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      if (sx < 0 || sy < 0 || sx > rect.width || sy > rect.height) {
+        this.tooltip.hidden = true;
+        return;
+      }
+
+      const [wx, wy] = this.screenToWorld(sx, sy);
+      const hitRadius = Math.max(90, 14 / this.scale);
+      const hitSq = hitRadius * hitRadius;
+
+      let best = null;
+      let bestD = hitSq;
+      for (const n of this.nodeList) {
+        const dx = n.x - wx;
+        const dy = n.y - wy;
+        const d = dx * dx + dy * dy;
+        if (d < bestD) {
+          bestD = d;
+          best = n;
+        }
+      }
+
+      if (best) {
+        this.hoveredNode = best;
+        const typeNames = { K: "Keystone", N: "Notable", S: "Jewel Socket", A: "Ascendancy", C: "Class Start", n: "Passive" };
+        const statsHtml = (best.s || []).map((s) => `<li>${escapeHtml(s)}</li>`).join("");
+        const extra = best.uc ? `<div style="color:#fde047;margin-top:4px;font-size:0.72rem;">★ Hidden Unlock Node (Y-Chain)</div>` : "";
+        this.tooltip.innerHTML = `
+          <div class="tt-name">${escapeHtml(best.n || `Node #${best.id}`)}</div>
+          <div class="tt-type">${typeNames[best.t] || "Passive"}${best.a ? ` · ${escapeHtml(best.a)}` : ""}</div>
+          ${statsHtml ? `<ul class="tt-stats">${statsHtml}</ul>` : ""}
+          ${extra}
+        `;
+        this.tooltip.style.left = `${Math.min(rect.width - 330, sx + 16)}px`;
+        this.tooltip.style.top = `${Math.max(10, Math.min(rect.height - 140, sy - 10))}px`;
+        this.tooltip.hidden = false;
+      } else {
+        this.hoveredNode = null;
+        this.tooltip.hidden = true;
+      }
+    }
+
+    draw() {
+      const ctx = this.ctx;
+      const w = this.wrap.clientWidth;
+      const h = this.wrap.clientHeight;
+      ctx.clearRect(0, 0, w, h);
+
+      // 1. Edges
+      for (const [a, b] of this.edges) {
+        const [ax, ay] = this.worldToScreen(a.x, a.y);
+        const [bx, by] = this.worldToScreen(b.x, b.y);
+        if ((ax < -50 && bx < -50) || (ax > w + 50 && bx > w + 50) || (ay < -50 && by < -50) || (ay > h + 50 && by > h + 50)) continue;
+
+        const bothAlloc = state.allocatedNodes.has(a.id) && state.allocatedNodes.has(b.id);
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(bx, by);
+        if (bothAlloc) {
+          const isWs2 = state.weaponSet2.has(a.id) || state.weaponSet2.has(b.id);
+          const isWs3 = state.weaponSet3.has(a.id) || state.weaponSet3.has(b.id);
+          ctx.strokeStyle = isWs3 ? "#a78bfa" : isWs2 ? "#38bdf8" : "#fbbf24";
+          ctx.lineWidth = Math.max(1.5, 42 * this.scale);
+        } else {
+          ctx.strokeStyle = "rgba(180, 160, 120, 0.14)";
+          ctx.lineWidth = Math.max(0.6, 16 * this.scale);
+        }
+        ctx.stroke();
+      }
+
+      // 2. Nodes
+      for (const n of this.nodeList) {
+        const [sx, sy] = this.worldToScreen(n.x, n.y);
+        if (sx < -30 || sx > w + 30 || sy < -30 || sy > h + 30) continue;
+
+        const isAlloc = state.allocatedNodes.has(n.id);
+        const isSearch = this.searchMatches.has(n.id);
+        const baseR = n.t === "K" ? 95 : n.t === "N" ? 68 : n.t === "S" ? 62 : n.t === "C" ? 110 : 42;
+        const r = Math.max(2, baseR * this.scale);
+
+        ctx.beginPath();
+        ctx.arc(sx, sy, r, 0, Math.PI * 2);
+
+        if (isSearch) {
+          ctx.fillStyle = "#34d399";
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(sx, sy, r + 4, 0, Math.PI * 2);
+          ctx.strokeStyle = "rgba(52, 211, 153, 0.75)";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        } else if (isAlloc) {
+          if (state.weaponSet3.has(n.id)) ctx.fillStyle = "#a78bfa";
+          else if (state.weaponSet2.has(n.id)) ctx.fillStyle = "#38bdf8";
+          else if (state.weaponSet1.has(n.id)) ctx.fillStyle = "#f97316";
+          else ctx.fillStyle = n.t === "K" ? "#fde047" : "#fbbf24";
+          ctx.fill();
+        } else {
+          ctx.fillStyle =
+            n.t === "K"
+              ? "rgba(253, 224, 71, 0.35)"
+              : n.t === "N"
+              ? "rgba(212, 175, 55, 0.28)"
+              : n.t === "S"
+              ? "rgba(56, 189, 248, 0.32)"
+              : "rgba(120, 113, 108, 0.35)";
+          ctx.fill();
+        }
+      }
+    }
+  }
+
+  let treeRenderer = null;
+
+  async function decodePobShareCode(code) {
+    const cleaned = code.trim().replace(/-/g, "+").replace(/_/g, "/");
+    const binStr = atob(cleaned);
+    const bytes = new Uint8Array(binStr.length);
+    for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+    const ds = new DecompressionStream("deflate");
+    const stream = new Blob([bytes]).stream().pipeThrough(ds);
+    return await new Response(stream).text();
+  }
+
+  function loadPobXml(xmlText) {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(xmlText, "application/xml");
+    const buildEl = doc.querySelector("Build");
+    const specEl = doc.querySelector("Tree > Spec");
+
+    const className = buildEl?.getAttribute("className") || "Exile";
+    const ascendClass = buildEl?.getAttribute("ascendClassName") || "";
+    const level = buildEl?.getAttribute("level") || "—";
+
+    state.allocatedNodes.clear();
+    state.weaponSet1.clear();
+    state.weaponSet2.clear();
+    state.weaponSet3.clear();
+
+    const nodesAttr = specEl?.getAttribute("nodes") || "";
+    nodesAttr
+      .split(",")
+      .map((s) => Number(s.trim()))
+      .filter(Boolean)
+      .forEach((id) => state.allocatedNodes.add(id));
+
+    const itemEls = Array.from(doc.querySelectorAll("Items > Item"));
+    const itemNames = itemEls.slice(0, 10).map((el) => {
+      const lines = el.textContent.trim().split("\n").map((l) => l.trim()).filter(Boolean);
+      return lines[2] || lines[1] || "Item";
+    });
+
+    document.getElementById("buildImportStatus").textContent = `Loaded ${className}${ascendClass ? ` (${ascendClass})` : ""}`;
+    document.getElementById("buildClassBadge").textContent = ascendClass || className;
+    document.getElementById("sumLevel").textContent = level;
+    document.getElementById("sumNodes").textContent = state.allocatedNodes.size;
+    document.getElementById("sumSets").textContent = `${state.weaponSet1.size} / ${state.weaponSet2.size}`;
+    document.getElementById("sumItems").textContent = itemEls.length;
+    document.getElementById("buildItemsChips").innerHTML = itemNames
+      .map((n) => `<span class="item-chip">${escapeHtml(n)}</span>`)
+      .join("");
+
+    if (treeRenderer) treeRenderer.fitAllocated();
+  }
+
+  function loadPoeApiJson(jsonText) {
+    const data = JSON.parse(jsonText);
+    const char = data.character || data;
+    state.allocatedNodes.clear();
+    state.weaponSet1.clear();
+    state.weaponSet2.clear();
+    state.weaponSet3.clear();
+
+    (char.passives?.hashes || []).forEach((id) => state.allocatedNodes.add(Number(id)));
+    (char.passives?.hashes_ex || []).forEach((id) => state.allocatedNodes.add(Number(id)));
+
+    document.getElementById("buildImportStatus").textContent = `Loaded API Character: ${char.name || "Exile"}`;
+    document.getElementById("buildClassBadge").textContent = char.class || "PoE2";
+    document.getElementById("sumLevel").textContent = char.level || "—";
+    document.getElementById("sumNodes").textContent = state.allocatedNodes.size;
+    document.getElementById("sumItems").textContent = (char.equipment || []).length;
+    if (treeRenderer) treeRenderer.fitAllocated();
+  }
+
+  function initBuildAndTree() {
+    treeRenderer = new PassiveTreeRenderer(
+      document.getElementById("passiveTreeCanvas"),
+      document.getElementById("treeCanvasWrap"),
+      document.getElementById("treeTooltip")
+    );
+
+    document.getElementById("btnTreeZoomIn").addEventListener("click", () => treeRenderer.zoom(1.25));
+    document.getElementById("btnTreeZoomOut").addEventListener("click", () => treeRenderer.zoom(0.8));
+    document.getElementById("btnTreeFit").addEventListener("click", () => treeRenderer.fitAllocated());
+    document.getElementById("btnTreeReset").addEventListener("click", () => treeRenderer.resetView());
+    document.getElementById("treeSearchInput").addEventListener("input", (e) => treeRenderer.setSearch(e.target.value));
+
+    document.getElementById("buildFileInput").addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const text = await file.text();
+      if (file.name.endsWith(".json") || text.trim().startsWith("{")) loadPoeApiJson(text);
+      else loadPobXml(text);
+    });
+
+    document.getElementById("btnImportPobCode").addEventListener("click", async () => {
+      const val = document.getElementById("pobCodeInput").value.trim();
+      if (!val) return;
+      try {
+        if (val.startsWith("<")) loadPobXml(val);
+        else if (val.startsWith("{")) loadPoeApiJson(val);
+        else {
+          const xml = await decodePobShareCode(val);
+          loadPobXml(xml);
+        }
+      } catch (err) {
+        document.getElementById("buildImportStatus").textContent = `Import error: ${err.message}`;
+      }
+    });
+
+    document.getElementById("btnLoadDemoTree").addEventListener("click", () => {
+      state.allocatedNodes = new Set([48549, 25008, 12832, 36916]); // Aspect of the Sisters triad
+      document.getElementById("buildImportStatus").textContent = "Demo: Aspect of the Sisters Y-Chain";
+      document.getElementById("buildClassBadge").textContent = "Sisters Triad";
+      document.getElementById("sumNodes").textContent = "4";
+      treeRenderer.setSearch("Aspect of the Sisters");
+      treeRenderer.fitAllocated();
+    });
+
+    // PoE 2 OAuth PKCE Panel
+    document.getElementById("oauthRedirectUri").textContent = window.location.origin + window.location.pathname;
+    document.getElementById("btnToggleOauth").addEventListener("click", () => {
+      const p = document.getElementById("oauthPanel");
+      p.hidden = !p.hidden;
+    });
+    document.getElementById("btnStartOauth").addEventListener("click", async () => {
+      const clientId = document.getElementById("oauthClientId").value.trim();
+      if (!clientId) {
+        alert("Enter your registered GGG OAuth client_id first, or upload a PoB2 XML / poe_api_response.json file.");
+        return;
+      }
+      const verifier = Array.from(crypto.getRandomValues(new Uint8Array(32)))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+      sessionStorage.setItem("poe2_pkce_verifier", verifier);
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+      const challenge = btoa(String.fromCharCode(...new Uint8Array(digest)))
+        .replace(/\+/g, "-")
+        .replace(/\//g, "_")
+        .replace(/=+$/, "");
+
+      const params = new URLSearchParams({
+        client_id: clientId,
+        response_type: "code",
+        scope: "account:profile account:leagues account:characters",
+        redirect_uri: window.location.origin + window.location.pathname,
+        code_challenge: challenge,
+        code_challenge_method: "S256",
+        state: "glg_poe2_1_0",
+      });
+      window.location.href = `https://www.pathofexile.com/oauth/authorize?${params.toString()}`;
+    });
+  }
+
+  // =========================================================================
+  // 6. TAB 4: INTERACTIVE DAMAGE PIPELINE & NAPKIN-MATH SANDBOX
+  // =========================================================================
+  const STAGE_DOCS = {
+    base: {
+      title: "01 · Base Damage & Added Flat",
+      desc: "Everything starts with your Weapon's local Physical/Elemental damage (or Spell Gem base damage) plus all global 'Adds X to Y Damage' from rings, gloves, and buffs. In PoE 2, +Level to Skills is huge because every gem level scales base spell damage or attack damage effectiveness.",
+      napkin: "Mental Math: Adding +30 flat damage to a 300-base weapon is a flat +10% MORE total damage before any other multipliers!",
+    },
+    conv: {
+      title: "02 · Conversion & Gain as Extra (PoE 2 Rule!)",
+      desc: "Unlike PoE 1, PoE 2 conversion is strictly ONE-STEP and does NOT double-dip increased modifiers from the original type. However, 'Gain X% of Damage as Extra Fire/Cold/Lightning' adds brand-new elemental damage on top of your base hit!",
+      napkin: "Mental Math: 'Gain 15% as Extra Fire' is roughly +15% MORE hit damage if your elemental scaling matches your physical scaling.",
+    },
+    inc: {
+      title: "03 · Additive % Increased Pool",
+      desc: "All applicable '% Increased Damage' (Physical, Melee, Sword, Elemental, Projectile, Spell) are ADDED together into one bucket. Because they add, each new 50% Increased gives diminishing relative returns.",
+      napkin: "Mental Math: If you already have 300% Increased (×4.0), adding +40% Increased moves you to ×4.4 — that's only +10% real DPS (40 / 400).",
+    },
+    more: {
+      title: "04 · Multiplicative % More Multipliers",
+      desc: "Every '% More Damage' source (Support Gems, Frenzy Charge consumption, Ascendancy keystones) multiplies independently. Two 30% More multipliers give 1.30 × 1.30 = 1.69× (+69%), not +60%.",
+      napkin: "Mental Math: A 25% More multiplier is ALWAYS a true +25% total DPS increase, no matter how much % Increased you have.",
+    },
+    crit: {
+      title: "05 · Critical Strikes",
+      desc: "PoE 2 base Critical Damage Bonus is +100% (2.0× hit). Effective Crit Multiplier = 1 + (CritChance × CritBonus). Local '+% Critical Hit Chance' on a weapon is much stronger than global '% Increased Crit' because it raises the base.",
+      napkin: "Mental Math: 20% Crit Chance × 150% Crit Bonus = +30% average DPS (0.20 × 1.50).",
+    },
+    mit: {
+      title: "06 · Enemy Resistance, Exposure & Penetration",
+      desc: "Endgame bosses typically have 30%–50% Elemental Resistance. Exposure (-20% res) and Penetration reduce enemy resistance directly. Going from 50% enemy res to 30% enemy res makes enemies take 70% instead of 50% damage.",
+      napkin: "Mental Math: Dropping a boss from 50% res to 30% res is a massive +40% MORE elemental DPS (70 / 50 = 1.40×)!",
+    },
+    ailment: {
+      title: "07 · Damaging Ailments & Magnitude (PoE 2 Rule!)",
+      desc: "In PoE 2, Bleed, Ignite, and Poison scale directly off the PRE-MITIGATION Hit Damage that inflicted them, multiplied by '% Increased Magnitude of Ailments'. Bigger hits = bigger Bleeds/Ignites automatically!",
+      napkin: "Mental Math: +50% Ailment Magnitude directly multiplies your Bleed/Ignite DPS by 1.50× (additive with other Magnitude).",
+    },
+    dps: {
+      title: "08 · Final DPS (Attack / Cast Speed)",
+      desc: "Your final sustained DPS is (Average Hit × Attacks/Casts per Second) + Ailment DPS. For slow, big-hit screen-clear skills (like Eviscerate or Hammer of the Gods), Skill Speed also shrinks your vulnerable wind-up window.",
+      napkin: "Mental Math: 15% Increased Attack/Cast Speed = ~10–15% MORE DPS AND faster animation safety.",
+    },
+  };
+
+  function renderStageInspector(stageKey) {
+    state.activeStage = stageKey;
+    document.querySelectorAll(".pipe-node").forEach((n) => {
+      n.classList.toggle("active", n.dataset.stage === stageKey);
+    });
+    const doc = STAGE_DOCS[stageKey] || STAGE_DOCS.base;
+    document.getElementById("stageInspector").innerHTML = `
+      <div>
+        <h3>${doc.title}</h3>
+        <p>${doc.desc}</p>
+      </div>
+      <div class="napkin-box">
+        <strong>Back-of-the-Napkin Rule</strong>
+        <p>${doc.napkin}</p>
+      </div>
+    `;
+  }
+
+  function extractItemSimDeltas(rawText) {
+    const deltas = {
+      flat: 0,
+      incPct: 0,
+      morePct: 0,
+      extraPct: 0,
+      critBonus: 0,
+      speedPct: 0,
+      ailmentMag: 0,
+      skillLevels: 0,
+      litStages: new Set(),
+      notes: [],
+    };
+    if (!rawText.trim()) return deltas;
+
+    const lines = rawText.split(/\r?\n/);
+    for (const raw of lines) {
+      const line = raw.trim();
+      if (!line) continue;
+
+      let m;
+      if ((m = line.match(/^\+(\d+)\s+to Level of all/i))) {
+        const lvls = Number(m[1]);
+        deltas.skillLevels += lvls;
+        deltas.morePct += lvls * 10; // ~10% more per gem level napkin rule
+        deltas.litStages.add("base");
+        deltas.litStages.add("more");
+        deltas.notes.push(`+${lvls} Skill Levels (~+${lvls * 10}% More scaling)`);
+      } else if ((m = line.match(/Adds (\d+) to (\d+) (?:Physical|Fire|Cold|Lightning|Chaos) Damage/i))) {
+        const avg = (Number(m[1]) + Number(m[2])) / 2;
+        deltas.flat += avg;
+        deltas.litStages.add("base");
+        deltas.notes.push(`+${avg.toFixed(0)} avg Flat Damage`);
+      } else if ((m = line.match(/(\d+)% increased (?:Physical|Melee|Spell|Elemental|Attack|Damage with Swords|Damage)/i))) {
+        const v = Number(m[1]);
+        deltas.incPct += v;
+        deltas.litStages.add("inc");
+        deltas.notes.push(`+${v}% Increased Damage`);
+      } else if ((m = line.match(/Gain (\d+)% of Damage as Extra/i))) {
+        const v = Number(m[1]);
+        deltas.extraPct += v;
+        deltas.litStages.add("conv");
+        deltas.notes.push(`+${v}% Gain as Extra`);
+      } else if ((m = line.match(/\+?(\d+)% to Critical Damage Bonus/i))) {
+        const v = Number(m[1]);
+        deltas.critBonus += v;
+        deltas.litStages.add("crit");
+        deltas.notes.push(`+${v}% Crit Damage Bonus`);
+      } else if ((m = line.match(/(\d+)% increased (?:Attack|Cast|Skill) Speed/i))) {
+        const v = Number(m[1]);
+        deltas.speedPct += v;
+        deltas.litStages.add("dps");
+        deltas.notes.push(`+${v}% Attack/Cast Speed`);
+      } else if ((m = line.match(/(\d+)% increased Magnitude of/i))) {
+        const v = Number(m[1]);
+        deltas.ailmentMag += v;
+        deltas.litStages.add("ailment");
+        deltas.notes.push(`+${v}% Ailment Magnitude`);
+      }
+    }
+    return deltas;
+  }
+
+  function runDamageSim() {
+    const sel = document.getElementById("skillSelect");
+    const skill = state.skills.find((s) => s.id === sel.value) || {
+      name: "Basic Attack",
+      baseMult: 1.5,
+      speedMult: 1.0,
+      castTime: 0.7,
+      tags: [],
+      desc: "",
+    };
+
+    const baseDmg = Number(document.getElementById("simBaseDmg").value) || 200;
+    const incPct = Number(document.getElementById("simIncPct").value) || 0;
+    const morePct = Number(document.getElementById("simMorePct").value) || 0;
+    const extraPct = Number(document.getElementById("simExtraPct").value) || 0;
+    const critChance = Math.min(100, Math.max(0, Number(document.getElementById("simCritChance").value) || 0)) / 100;
+    const critBonus = (Number(document.getElementById("simCritBonus").value) || 100) / 100;
+    const ailmentMag = Number(document.getElementById("simAilmentMag").value) || 0;
+    const enemyRes = Number(document.getElementById("simEnemyRes").value) || 0;
+
+    const skillMult = skill.baseMult || 1.5;
+    const speedBase = skill.speedMult ? 1.4 * skill.speedMult : 1 / Math.max(0.25, skill.castTime || 0.75);
+
+    const calc = (d) => {
+      const b = (baseDmg + d.flat) * skillMult;
+      const afterExtra = b * (1 + (extraPct + d.extraPct) / 100);
+      const afterInc = afterExtra * (1 + (incPct + d.incPct) / 100);
+      const afterMore = afterInc * (1 + morePct / 100) * (1 + d.morePct / 100);
+      const critMult = 1 + critChance * (critBonus + d.critBonus / 100);
+      const preMitHit = afterMore * critMult;
+      const mitMult = Math.max(0.1, 1 - enemyRes / 100);
+      const finalHit = preMitHit * mitMult;
+      const aps = speedBase * (1 + d.speedPct / 100);
+      const hitDps = finalHit * aps;
+      const bleedDps = preMitHit * 0.15 * (1 + (ailmentMag + d.ailmentMag) / 100);
+      return { b, afterExtra, finalHit, hitDps, bleedDps, totalDps: hitDps + bleedDps, critMult, mitMult };
+    };
+
+    const zero = { flat: 0, incPct: 0, morePct: 0, extraPct: 0, critBonus: 0, speedPct: 0, ailmentMag: 0 };
+    const deltas = extractItemSimDeltas(document.getElementById("calcItemInput").value);
+    const baseRes = calc(zero);
+    const newRes = calc(deltas);
+    const pctDelta = baseRes.totalDps > 0 ? ((newRes.totalDps - baseRes.totalDps) / baseRes.totalDps) * 100 : 0;
+
+    // Update pipeline node readouts
+    document.getElementById("pv-base").textContent = Math.round(newRes.b).toLocaleString();
+    document.getElementById("pv-conv").textContent = `+${extraPct + deltas.extraPct}%`;
+    document.getElementById("pv-inc").textContent = `×${(1 + (incPct + deltas.incPct) / 100).toFixed(2)}`;
+    document.getElementById("pv-more").textContent = `×${((1 + morePct / 100) * (1 + deltas.morePct / 100)).toFixed(2)}`;
+    document.getElementById("pv-crit").textContent = `×${newRes.critMult.toFixed(2)}`;
+    document.getElementById("pv-mit").textContent = `×${newRes.mitMult.toFixed(2)}`;
+    document.getElementById("pv-ailment").textContent = `+${Math.round(newRes.bleedDps).toLocaleString()}`;
+    document.getElementById("pv-dps").textContent = Math.round(newRes.totalDps).toLocaleString();
+
+    document.querySelectorAll(".pipe-node").forEach((n) => {
+      n.classList.toggle("lit", deltas.litStages.has(n.dataset.stage));
+    });
+
+    document.getElementById("outBaseHit").textContent = Math.round(baseRes.finalHit).toLocaleString();
+    document.getElementById("outNewHit").textContent = Math.round(newRes.finalHit).toLocaleString();
+    document.getElementById("outBaseDps").textContent = Math.round(baseRes.totalDps).toLocaleString();
+    document.getElementById("outNewDps").textContent = Math.round(newRes.totalDps).toLocaleString();
+    document.getElementById("outDeltaPct").textContent = `${pctDelta >= 0 ? "+" : ""}${pctDelta.toFixed(1)}%`;
+
+    document.getElementById("selectedSkillMeta").innerHTML = `
+      <strong>${escapeHtml(skill.name)}</strong> · Lvl 20 Base Mult: <code>${(skill.baseMult || 1).toFixed(2)}×</code> · Speed Mult: <code>${(skill.speedMult || 1).toFixed(2)}×</code>
+      ${skill.tags?.length ? ` · Tags: ${skill.tags.slice(0, 6).join(", ")}` : ""}
+    `;
+
+    document.getElementById("simBreakdownNotes").innerHTML = deltas.notes.length
+      ? `<strong>Active Item Modifiers:</strong> ${deltas.notes.map(escapeHtml).join(" · ")}`
+      : `<span class="muted-small">Paste any PoE 2 item above to light up the pipeline stages it modifies.</span>`;
+  }
+
+  function populateSkillDropdown(filterText = "") {
+    const sel = document.getElementById("skillSelect");
+    const q = filterText.trim().toLowerCase();
+    const list = q
+      ? state.skills.filter((s) => s.name.toLowerCase().includes(q) || (s.tags || []).join(" ").toLowerCase().includes(q))
+      : state.skills;
+
+    const prev = sel.value;
+    sel.innerHTML = list
+      .slice(0, 150)
+      .map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)} (${(s.baseMult || 1).toFixed(2)}×)</option>`)
+      .join("");
+
+    if (prev && list.some((s) => s.id === prev)) sel.value = prev;
+    else if (list.some((s) => s.name === "Eviscerate")) {
+      sel.value = list.find((s) => s.name === "Eviscerate").id;
+    }
+    runDamageSim();
+  }
+
+  function initDamagePipeline() {
+    document.querySelectorAll(".pipe-node").forEach((btn) => {
+      btn.addEventListener("click", () => renderStageInspector(btn.dataset.stage));
+      btn.addEventListener("mouseenter", () => renderStageInspector(btn.dataset.stage));
+    });
+    renderStageInspector("base");
+
+    const inputs = [
+      "skillSelect", "simBaseDmg", "simIncPct", "simMorePct",
+      "simExtraPct", "simCritChance", "simCritBonus", "simAilmentMag", "simEnemyRes", "calcItemInput",
+    ];
+    inputs.forEach((id) => {
+      document.getElementById(id).addEventListener("input", runDamageSim);
+      document.getElementById(id).addEventListener("change", runDamageSim);
+    });
+
+    document.getElementById("skillSearchFilter").addEventListener("input", (e) => {
+      populateSkillDropdown(e.target.value);
+    });
+
+    document.getElementById("btnCalcUsePasted").addEventListener("click", () => {
+      document.getElementById("calcItemInput").value = document.getElementById("itemPasteInput").value;
+      runDamageSim();
+    });
+    document.getElementById("btnCalcSampleSword").addEventListener("click", () => {
+      document.getElementById("calcItemInput").value = SAMPLES.sword;
+      runDamageSim();
+    });
+    document.getElementById("btnCalcClear").addEventListener("click", () => {
+      document.getElementById("calcItemInput").value = "";
+      runDamageSim();
+    });
+  }
+
+  // =========================================================================
+  // 7. STATIC DATA LOADER (PoE 2 1.0 JSON PACKS)
+  // =========================================================================
+  async function loadDataPacks() {
+    try {
+      const [statsRes, skillsRes, treeRes] = await Promise.all([
+        fetch("data/poe2_trade2_stats.json"),
+        fetch("data/poe2_skills_1_0.json"),
+        fetch("data/poe2_tree_1_0.json"),
+      ]);
+
+      if (statsRes.ok) {
+        state.trade2Stats = await statsRes.json();
+        document.getElementById("statMatchBadge").textContent = `${Object.keys(state.trade2Stats).length.toLocaleString()} PoE2 Trade2 stats ready`;
+      }
+      if (skillsRes.ok) {
+        const sd = await skillsRes.json();
+        state.skills = sd.skills || [];
+        document.getElementById("skillCountBadge").textContent = `${state.skills.length} PoE2 1.0 skills loaded`;
+        populateSkillDropdown();
+      }
+      if (treeRes.ok) {
+        state.treeData = await treeRes.json();
+        if (treeRenderer) treeRenderer.setData(state.treeData);
+      }
+    } catch (err) {
+      console.error("[GLG Market Suite] Failed to load data packs:", err);
+    }
+  }
+
+  function escapeHtml(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  // Boot
+  document.addEventListener("DOMContentLoaded", () => {
+    initTabs();
+    initPriceChecker();
+    initWeightedSearch();
+    initBuildAndTree();
+    initDamagePipeline();
+    loadDataPacks();
+  });
+})();

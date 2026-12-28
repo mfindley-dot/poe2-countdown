@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <link rel="shortcut icon" type="image/x-icon" href="favicon.ico">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GLG Market &amp; Damage Suite — PoE 2 (1.0 Conquerors of Wraeclast)</title>
+  <meta name="description" content="Good Loot Gang Path of Exile 2 (1.0) Instant Buyout Price Checker, AI Weighted Trade Search, PoB2 Build &amp; Passive Tree Viewer, and Interactive Damage Pipeline Calculator.">
+  <meta name="theme-color" content="#d4af37">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Cinzel:wght@500;700;800&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=7.0">
+  <link rel="stylesheet" href="market.css?v=1.0">
+</head>
+<body class="market-body">
+  <!-- Unified GLG Top Navigation Bar -->
+  <header class="sanctum-topbar">
+    <a href="index.html" class="sanctum-brand">
+      <img src="assets/images/icons/glg_stash-scanner_icon.png" alt="GLG Crest" />
+      <span>GOOD LOOT GANG</span>
+    </a>
+
+    <nav class="sanctum-nav" aria-label="Primary Guild Navigation">
+      <a href="index.html" class="sanctum-nav-link">Launch Sanctum</a>
+      <a href="play.html" class="sanctum-nav-link nav-cta-play">Play Game</a>
+      <a href="room.html" class="sanctum-nav-link">Chambers</a>
+      <a href="vault.html" class="sanctum-nav-link">Guild Vault</a>
+      <a href="market.html" class="sanctum-nav-link active">Market &amp; Calc</a>
+      <a href="admin.html" class="sanctum-nav-link">Admin</a>
+    </nav>
+
+    <div class="market-header-badges">
+      <span class="pill-badge pill-gold" title="Strict PoE2 1.0 Patch Rules">PoE 2 · 1.0</span>
+      <span class="pill-badge pill-emerald" title="Whisper &amp; price-fixer listings are excluded">Instant Buyout ONLY</span>
+    </div>
+  </header>
+
+  <main class="market-shell">
+    <!-- Hero Strip & Live Economy Ticker -->
+    <section class="market-hero">
+      <div class="hero-left">
+        <h1>PoE 2 Market &amp; Damage Suite</h1>
+        <p class="hero-sub">Conquerors of Wraeclast (1.0) · Instant Buyout Trade2 Engine · Interactive Passive Tree · Napkin-Math Damage Pipeline</p>
+      </div>
+      <div class="economy-ticker" id="economyTicker">
+        <div class="ticker-chip"><span class="ticker-label">League</span><span class="ticker-val" id="leagueName">Conquerors of Wraeclast</span></div>
+        <div class="ticker-chip"><span class="ticker-label">Divine</span><span class="ticker-val text-gold" id="divRate">~20c</span></div>
+        <div class="ticker-chip"><span class="ticker-label">Trade Filter</span><span class="ticker-val text-emerald">securable</span></div>
+      </div>
+    </section>
+
+    <!-- Primary 4-Tab Bar (Price Checker is Main Default Tab) -->
+    <div class="suite-tabs" role="tablist" aria-label="Market Suite Sections">
+      <button class="suite-tab active" role="tab" aria-selected="true" aria-controls="panel-price" id="tab-price" data-tab="price">
+        <span class="tab-icon">💎</span>
+        <span class="tab-text">Smart Price Checker</span>
+        <span class="tab-tag">Main</span>
+      </button>
+      <button class="suite-tab" role="tab" aria-selected="false" aria-controls="panel-search" id="tab-search" data-tab="search">
+        <span class="tab-icon">⚖️</span>
+        <span class="tab-text">AI Weighted Search</span>
+      </button>
+      <button class="suite-tab" role="tab" aria-selected="false" aria-controls="panel-build" id="tab-build" data-tab="build">
+        <span class="tab-icon">🌳</span>
+        <span class="tab-text">Build &amp; Passive Tree</span>
+      </button>
+      <button class="suite-tab" role="tab" aria-selected="false" aria-controls="panel-calc" id="tab-calc" data-tab="calc">
+        <span class="tab-icon">⚡</span>
+        <span class="tab-text">Damage Pipeline &amp; Calc</span>
+      </button>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- TAB 1: SMART PRICE CHECKER (MAIN DEFAULT)                           -->
+    <!-- =================================================================== -->
+    <section id="panel-price" class="suite-panel active" role="tabpanel" aria-labelledby="tab-price">
+      <div class="two-col-grid">
+        <!-- Left: Item Input -->
+        <div class="glass-card">
+          <div class="card-head">
+            <h2>1. Paste PoE 2 Item (Ctrl+C in-game)</h2>
+            <div class="sample-btns">
+              <button class="btn-mini" data-sample="sword">Sample Sword</button>
+              <button class="btn-mini" data-sample="ring">Sample Ring</button>
+              <button class="btn-mini" data-sample="jewel">Sample Jewel</button>
+              <button class="btn-mini btn-ghost" id="btnClearItem">Clear</button>
+            </div>
+          </div>
+
+          <textarea id="itemPasteInput" class="code-textarea" rows="13" placeholder="Hover any item in Path of Exile 2, press Ctrl+C, and paste it here...&#10;&#10;All generated Trade2 queries strictly enforce status: 'securable' (Instant Buyout ONLY — zero whisper/price-fixer listings)."></textarea>
+
+          <div class="control-row">
+            <label class="slider-label">
+              <span>Min Roll Threshold: <strong id="rollPctDisplay" class="text-gold">80%</strong></span>
+              <input type="range" id="rollPctSlider" min="50" max="100" step="5" value="80">
+            </label>
+            <div class="buyout-lock">
+              <span class="dot-emerald"></span> Instant Buyout Locked (<code>securable</code>)
+            </div>
+          </div>
+
+          <div class="action-bar">
+            <button class="btn-primary" id="btnParseItem">Analyze Item</button>
+            <button class="btn-gold" id="btnOpenTrade2" disabled>Open Instant Buyout on Trade2 ↗</button>
+            <button class="btn-secondary" id="btnCopyTradeJson" disabled>Copy Trade2 JSON</button>
+            <button class="btn-ai" id="btnAiAppraise" disabled>✨ Gemini AI Appraisal</button>
+          </div>
+        </div>
+
+        <!-- Right: Parsed Breakdown & AI Appraisal -->
+        <div class="glass-card">
+          <div class="card-head">
+            <h2>2. Mod Breakdown &amp; Instant Buyout Query</h2>
+            <span class="muted-small" id="statMatchBadge">Loading Trade2 stats...</span>
+          </div>
+
+          <div id="parsedItemSummary" class="item-summary-box empty-state">
+            Paste an item on the left (or click a Sample button) to inspect its DPS, defenses, matched PoE2 Trade2 stat IDs, and Instant Buyout search filters.
+          </div>
+
+          <div id="parsedModsList" class="mods-checklist"></div>
+
+          <div id="aiAppraisalBox" class="ai-result-box" hidden>
+            <div class="ai-result-head">
+              <span>✨ Gemini AI Market Appraisal</span>
+              <span class="pill-badge pill-gold" id="aiEstPrice">Estimating...</span>
+            </div>
+            <div id="aiAppraisalBody" class="ai-result-body"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 2: AI WEIGHTED TRADE SEARCH (INSTANT BUYOUT ONLY)               -->
+    <!-- =================================================================== -->
+    <section id="panel-search" class="suite-panel" role="tabpanel" aria-labelledby="tab-search" hidden>
+      <div class="two-col-grid">
+        <div class="glass-card">
+          <div class="card-head">
+            <h2>Weighted Upgrade Search Builder</h2>
+            <span class="pill-badge pill-emerald">Instant Buyout Only</span>
+          </div>
+
+          <div class="form-grid">
+            <label class="field">
+              <span>Item Slot</span>
+              <select id="wsSlot">
+                <option value="weapon">Any Weapon</option>
+                <option value="weapon.sword">Sword (1H / 2H)</option>
+                <option value="weapon.bow">Bow</option>
+                <option value="weapon.staff">Staff / Quarterstaff</option>
+                <option value="weapon.wand">Wand / Sceptre</option>
+                <option value="armour.chest">Body Armour</option>
+                <option value="armour.helmet">Helmet</option>
+                <option value="armour.gloves">Gloves</option>
+                <option value="armour.boots">Boots</option>
+                <option value="accessory.amulet">Amulet</option>
+                <option value="accessory.ring" selected>Ring</option>
+                <option value="accessory.belt">Belt</option>
+                <option value="jewel">Jewel</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>Build Archetype Preset</span>
+              <select id="wsPreset">
+                <option value="phys_bleed">Phys / Bleed Melee</option>
+                <option value="ele_attack">Elemental Attack</option>
+                <option value="spell_crit">Spellcaster / Crit</option>
+                <option value="minion_spirit">Minion / Spirit</option>
+                <option value="res_life">Defensive Life + Tri-Res</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>Max Budget</span>
+              <div class="inline-pair">
+                <input type="number" id="wsMaxPrice" value="50" min="1" step="1">
+                <select id="wsCurrency">
+                  <option value="chaos" selected>Chaos Orbs</option>
+                  <option value="divine">Divine Orbs</option>
+                  <option value="exalted">Exalted Orbs</option>
+                </select>
+              </div>
+            </label>
+
+            <label class="field">
+              <span>Min Weighted Sum</span>
+              <input type="number" id="wsMinWeight" value="80" min="0" step="5">
+            </label>
+          </div>
+
+          <label class="field" style="margin-top:12px;">
+            <span>Custom Goal for Gemini AI Weight Designer (any class/build)</span>
+            <input type="text" id="wsAiGoal" placeholder="e.g., Need 40% Cold Res, +2 Melee Skills, Life, and Chaos Res for T15 maps">
+          </label>
+
+          <div class="action-bar" style="margin-top:14px;">
+            <button class="btn-ai" id="btnAiDesignWeights">✨ Design Weights with Gemini</button>
+            <button class="btn-gold" id="btnOpenWeightedTrade">Open Instant Buyout Search ↗</button>
+            <button class="btn-secondary" id="btnCopyWeightedJson">Copy Trade2 JSON</button>
+          </div>
+        </div>
+
+        <div class="glass-card">
+          <div class="card-head">
+            <h2>Active Stat Weights</h2>
+            <button class="btn-mini" id="btnAddWeightRow">+ Add Stat</button>
+          </div>
+          <div class="table-wrap">
+            <table class="weights-table">
+              <thead>
+                <tr>
+                  <th>Stat / Mod</th>
+                  <th style="width:90px;">Weight</th>
+                  <th style="width:44px;"></th>
+                </tr>
+              </thead>
+              <tbody id="weightsTableBody"></tbody>
+            </table>
+          </div>
+          <div id="wsAiNotes" class="ai-result-box" hidden style="margin-top:14px;">
+            <div class="ai-result-head"><span>✨ Gemini Weight Strategy</span></div>
+            <div id="wsAiNotesBody" class="ai-result-body"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 3: BUILD IMPORTER & INTERACTIVE PASSIVE TREE VIEWER             -->
+    <!-- =================================================================== -->
+    <section id="panel-build" class="suite-panel" role="tabpanel" aria-labelledby="tab-build" hidden>
+      <div class="build-top-grid">
+        <!-- Importer Card -->
+        <div class="glass-card">
+          <div class="card-head">
+            <h2>Import PoE 2 Build</h2>
+            <span class="muted-small" id="buildImportStatus">No build loaded</span>
+          </div>
+
+          <div class="import-methods">
+            <div class="import-row">
+              <label class="file-drop-btn">
+                📂 Upload PoB2 <code>.xml</code> or <code>poe_api_response.json</code>
+                <input type="file" id="buildFileInput" accept=".xml,.json,.txt" hidden>
+              </label>
+              <button class="btn-mini" id="btnLoadDemoTree">Load Demo Tree (Aspect of the Sisters)</button>
+            </div>
+
+            <textarea id="pobCodeInput" class="code-textarea" rows="3" placeholder="Or paste a PoB2 Share Code (eNp...) or raw PoB2 XML here..."></textarea>
+
+            <div class="action-bar">
+              <button class="btn-primary" id="btnImportPobCode">Decode &amp; Load Build</button>
+              <button class="btn-secondary" id="btnToggleOauth">🔑 PoE 2 Direct Sign-In (OAuth)</button>
+            </div>
+
+            <!-- Collapsible PoE 2 OAuth PKCE Panel -->
+            <div id="oauthPanel" class="oauth-box" hidden>
+              <p class="muted-small" style="margin:0 0 8px;">
+                <strong>Direct PoE 2 Character Import (No PoB Required):</strong> Uses GGG's official OAuth2 PKCE flow (<code>account:characters</code>). Enter your registered GGG OAuth <code>client_id</code> below (redirect URI: <code id="oauthRedirectUri"></code>), or drop your <code>poe_api_response.json</code> above.
+              </p>
+              <div class="inline-pair">
+                <input type="text" id="oauthClientId" placeholder="GGG OAuth client_id (e.g. glg_guild_hall)">
+                <button class="btn-gold" id="btnStartOauth">Connect PoE 2 Account</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Character Summary Card -->
+        <div class="glass-card">
+          <div class="card-head">
+            <h2>Build Summary</h2>
+            <span class="pill-badge pill-gold" id="buildClassBadge">—</span>
+          </div>
+          <div id="buildSummaryBody" class="build-summary-grid">
+            <div class="stat-tile"><span class="stat-k">Level</span><span class="stat-v" id="sumLevel">—</span></div>
+            <div class="stat-tile"><span class="stat-k">Allocated Nodes</span><span class="stat-v" id="sumNodes">0</span></div>
+            <div class="stat-tile"><span class="stat-k">Weapon Set 1 / 2</span><span class="stat-v" id="sumSets">0 / 0</span></div>
+            <div class="stat-tile"><span class="stat-k">Items Parsed</span><span class="stat-v" id="sumItems">0</span></div>
+          </div>
+          <div id="buildItemsChips" class="item-chips-row"></div>
+        </div>
+      </div>
+
+      <!-- Interactive Canvas Passive Tree Viewer -->
+      <div class="glass-card tree-card">
+        <div class="tree-toolbar">
+          <div class="tree-toolbar-left">
+            <h2>PoE 2 (1.0) Interactive Passive Tree</h2>
+            <span class="muted-small" id="treeStatsLabel">Loading 5,458 nodes...</span>
+          </div>
+          <div class="tree-controls">
+            <input type="search" id="treeSearchInput" class="tree-search" placeholder="Search nodes (e.g. Aspect of the Sisters, Bleed, Spirit)...">
+            <button class="btn-mini" id="btnTreeZoomIn" title="Zoom In">+</button>
+            <button class="btn-mini" id="btnTreeZoomOut" title="Zoom Out">−</button>
+            <button class="btn-mini" id="btnTreeFit" title="Fit Allocated">Fit Build</button>
+            <button class="btn-mini" id="btnTreeReset" title="Reset View">Reset</button>
+          </div>
+        </div>
+
+        <div class="tree-legend">
+          <span><i class="leg-dot leg-main"></i> Main Tree</span>
+          <span><i class="leg-dot leg-ws1"></i> Weapon Set 1</span>
+          <span><i class="leg-dot leg-ws2"></i> Weapon Set 2</span>
+          <span><i class="leg-dot leg-ws3"></i> Weapon Set 3</span>
+          <span><i class="leg-dot leg-key"></i> Keystone</span>
+          <span><i class="leg-dot leg-search"></i> Search Match</span>
+        </div>
+
+        <div class="tree-canvas-wrap" id="treeCanvasWrap">
+          <canvas id="passiveTreeCanvas"></canvas>
+          <div id="treeTooltip" class="tree-tooltip" hidden></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 4: INTERACTIVE DAMAGE PIPELINE & NAPKIN-MATH SANDBOX            -->
+    <!-- =================================================================== -->
+    <section id="panel-calc" class="suite-panel" role="tabpanel" aria-labelledby="tab-calc" hidden>
+      <!-- Animated Interactive Flowchart -->
+      <div class="glass-card pipeline-card">
+        <div class="card-head">
+          <div>
+            <h2>PoE 2 (1.0) Interactive Damage Pipeline</h2>
+            <p class="muted-small" style="margin:4px 0 0;">Hover or click any stage to see how PoE 2 calculates it + quick mental-math rules of thumb. Paste an item below to watch affected stages light up live.</p>
+          </div>
+          <span class="pill-badge pill-gold">8-Stage Live Flow</span>
+        </div>
+
+        <div class="pipeline-flow" id="pipelineFlow">
+          <button class="pipe-node active" data-stage="base">
+            <span class="pipe-num">01</span>
+            <span class="pipe-title">Base &amp; Flat</span>
+            <span class="pipe-val" id="pv-base">100</span>
+          </button>
+          <div class="pipe-arrow"><span>→</span></div>
+          <button class="pipe-node" data-stage="conv">
+            <span class="pipe-num">02</span>
+            <span class="pipe-title">Convert &amp; Extra</span>
+            <span class="pipe-val" id="pv-conv">100%</span>
+          </button>
+          <div class="pipe-arrow"><span>→</span></div>
+          <button class="pipe-node" data-stage="inc">
+            <span class="pipe-num">03</span>
+            <span class="pipe-title">% Increased</span>
+            <span class="pipe-val" id="pv-inc">×3.50</span>
+          </button>
+          <div class="pipe-arrow"><span>→</span></div>
+          <button class="pipe-node" data-stage="more">
+            <span class="pipe-num">04</span>
+            <span class="pipe-title">% More</span>
+            <span class="pipe-val" id="pv-more">×1.60</span>
+          </button>
+          <div class="pipe-arrow"><span>→</span></div>
+          <button class="pipe-node" data-stage="crit">
+            <span class="pipe-num">05</span>
+            <span class="pipe-title">Critical Hit</span>
+            <span class="pipe-val" id="pv-crit">×1.15</span>
+          </button>
+          <div class="pipe-arrow"><span>→</span></div>
+          <button class="pipe-node" data-stage="mit">
+            <span class="pipe-num">06</span>
+            <span class="pipe-title">Enemy Res / Pen</span>
+            <span class="pipe-val" id="pv-mit">×1.00</span>
+          </button>
+          <div class="pipe-arrow"><span>→</span></div>
+          <button class="pipe-node" data-stage="ailment">
+            <span class="pipe-num">07</span>
+            <span class="pipe-title">Ailment &amp; Mag</span>
+            <span class="pipe-val" id="pv-ailment">+0 DPS</span>
+          </button>
+          <div class="pipe-arrow"><span>→</span></div>
+          <button class="pipe-node" data-stage="dps">
+            <span class="pipe-num">08</span>
+            <span class="pipe-title">Final DPS</span>
+            <span class="pipe-val text-gold" id="pv-dps">0</span>
+          </button>
+        </div>
+
+        <!-- Stage Inspector + Mental Math Card -->
+        <div class="stage-inspector" id="stageInspector"></div>
+      </div>
+
+      <!-- Skill + Item Live Sandbox -->
+      <div class="two-col-grid" style="margin-top:18px;">
+        <div class="glass-card">
+          <div class="card-head">
+            <h2>Skill &amp; Character Baseline</h2>
+            <span class="muted-small" id="skillCountBadge">Loading 419 PoE2 skills...</span>
+          </div>
+
+          <div class="form-grid">
+            <label class="field" style="grid-column: 1 / -1;">
+              <span>Search &amp; Select Any PoE 2 (1.0) Active Skill</span>
+              <input type="search" id="skillSearchFilter" placeholder="Filter skills (e.g. Eviscerate, Lightning Arrow, Spark, Hammer of the Gods)..." style="margin-bottom:6px;">
+              <select id="skillSelect"></select>
+            </label>
+
+            <label class="field">
+              <span>Base Weapon / Spell Hit</span>
+              <input type="number" id="simBaseDmg" value="280" min="1">
+            </label>
+            <label class="field">
+              <span>Current Total % Increased</span>
+              <input type="number" id="simIncPct" value="250" min="0" step="10">
+            </label>
+            <label class="field">
+              <span>Total % More (Supports/Buffs)</span>
+              <input type="number" id="simMorePct" value="60" min="0" step="5">
+            </label>
+            <label class="field">
+              <span>Gain % as Extra Ele</span>
+              <input type="number" id="simExtraPct" value="20" min="0" step="5">
+            </label>
+            <label class="field">
+              <span>Crit Chance (%)</span>
+              <input type="number" id="simCritChance" value="12" min="0" max="100" step="1">
+            </label>
+            <label class="field">
+              <span>Crit Damage Bonus (%)</span>
+              <input type="number" id="simCritBonus" value="100" min="0" step="10">
+            </label>
+            <label class="field">
+              <span>Ailment Magnitude (%)</span>
+              <input type="number" id="simAilmentMag" value="50" min="0" step="10">
+            </label>
+            <label class="field">
+              <span>Enemy Res (%)</span>
+              <input type="number" id="simEnemyRes" value="30" min="-100" max="75" step="5">
+            </label>
+          </div>
+
+          <div id="selectedSkillMeta" class="skill-meta-bar"></div>
+        </div>
+
+        <div class="glass-card">
+          <div class="card-head">
+            <h2>Test Any Item Against This Skill</h2>
+            <div class="sample-btns">
+              <button class="btn-mini" id="btnCalcUsePasted">Use Tab 1 Item</button>
+              <button class="btn-mini" id="btnCalcSampleSword">Sample +3 Sword</button>
+              <button class="btn-mini btn-ghost" id="btnCalcClear">Clear</button>
+            </div>
+          </div>
+
+          <textarea id="calcItemInput" class="code-textarea" rows="8" placeholder="Paste any PoE 2 Ctrl+C item here (Weapon, Ring, Amulet, Jewel, Gloves) to see its live napkin-math impact on the selected skill..."></textarea>
+
+          <div class="sim-compare-grid" id="simCompareGrid">
+            <div class="sim-box">
+              <span class="sim-k">Baseline Hit</span>
+              <span class="sim-v" id="outBaseHit">—</span>
+            </div>
+            <div class="sim-box">
+              <span class="sim-k">With Item Hit</span>
+              <span class="sim-v text-gold" id="outNewHit">—</span>
+            </div>
+            <div class="sim-box">
+              <span class="sim-k">Baseline DPS</span>
+              <span class="sim-v" id="outBaseDps">—</span>
+            </div>
+            <div class="sim-box sim-box-highlight">
+              <span class="sim-k">With Item DPS</span>
+              <span class="sim-v text-emerald" id="outNewDps">—</span>
+              <span class="sim-delta" id="outDeltaPct">+0.0%</span>
+            </div>
+          </div>
+
+          <div id="simBreakdownNotes" class="sim-notes"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="market-footer">
+    <span>Good Loot Gang · Path of Exile 2 (1.0 Conquerors of Wraeclast)</span>
+    <span>Instant Buyout Trade2 Engine · Zero Exposed API Keys (Render Proxy)</span>
+  </footer>
+
+  <script src="market-app.js?v=1.0"></script>
+</body>
+</html>
