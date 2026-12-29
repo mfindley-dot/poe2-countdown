@@ -921,3 +921,48 @@ button:disabled {
   color: #fde047;
 }
 
+.mods-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.mod-row-dps {
+  background: rgba(212, 175, 55, 0.08);
+  border-color: rgba(212, 175, 55, 0.32);
+}
+.mod-right-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.mod-min-input {
+  width: 64px;
+  background: rgba(8, 7, 6, 0.95);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  padding: 3px 6px;
+  color: var(--gold-bright);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  text-align: right;
+}
+.mod-tag-ai {
+  font-size: 0.68rem;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(167, 139, 250, 0.16);
+  border: 1px solid rgba(167, 139, 250, 0.4);
+  color: #e9d5ff;
+}
+@keyframes cardFlash {
+  0% { border-color: var(--gold-bright); box-shadow: 0 0 24px rgba(255, 215, 0, 0.28); }
+  100% { border-color: var(--border-subtle); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); }
+}
+.card-flash {
+  animation: cardFlash 0.7s ease-out;
+}
+

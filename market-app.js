@@ -24,6 +24,7 @@
     selectedEcoItem: null,
     parsedItem: null,
     selectedModIndices: new Set(),
+    weaponDpsFilter: { enabled: false, type: "pdps", min: 0 },
     weightedStats: [],
     allocatedNodes: new Set(),
     weaponSet1: new Set(),
@@ -183,8 +184,19 @@ Item Level: 81
   // =========================================================================
   // 3. POE 2 ITEM PARSER & INSTANT BUYOUT TRADE2 QUERY BUILDER
   // =========================================================================
-  function normalizeMod(line) {
+  function stripAdvancedAnnotations(line) {
     return line
+      // Strip inline PoE2 Ctrl+Alt+C roll ranges like +84(70-89) or 142(140-159)%
+      .replace(/\(\s*-?\d+(?:\.\d+)?\s*[-–]\s*-?\d+(?:\.\d+)?\s*\)/g, "")
+      // Strip trailing advanced notes like "— Unscalable Value" or "(augmented)"
+      .replace(/\s*[—–-]\s*unscalable value\s*$/i, "")
+      .replace(/\s*\(augmented\)\s*/gi, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function normalizeMod(line) {
+    return stripAdvancedAnnotations(line)
       .replace(/\s*\((implicit|enchant|rune|fractured|crafted|desecrated)\)\s*$/i, "")
       .replace(/[+-]?\d+(\.\d+)?/g, "#")
       .replace(/\+#/g, "#")
@@ -195,10 +207,45 @@ Item Level: 81
 
   function resolveTrade2Stat(line, isWeapon = false) {
     const norm = normalizeMod(line);
+    if (!norm) return null;
     if (isWeapon && state.trade2Stats[`${norm} (local)`]) {
       return state.trade2Stats[`${norm} (local)`];
     }
-    return state.trade2Stats[norm] || state.trade2Stats[`+${norm}`] || null;
+    if (state.trade2Stats[norm]) return state.trade2Stats[norm];
+    if (state.trade2Stats[`+${norm}`]) return state.trade2Stats[`+${norm}`];
+
+    // Common PoE2 wording aliases
+    const aliases = [
+      norm.replace("critical strike", "critical hit"),
+      norm.replace("critical hit", "critical strike"),
+      norm.replace("all elemental resistance", "all elemental resistances"),
+      norm.replace("all elemental resistances", "all elemental resistance"),
+    ];
+    for (const a of aliases) {
+      if (isWeapon && state.trade2Stats[`${a} (local)`]) return state.trade2Stats[`${a} (local)`];
+      if (state.trade2Stats[a]) return state.trade2Stats[a];
+    }
+
+    // High-precision token-overlap fuzzy fallback (>= 85% overlap, same # count)
+    const hashCount = (norm.match(/#/g) || []).length;
+    const tokens = norm.split(/\s+/).filter((t) => t.length > 1 && t !== "#");
+    if (tokens.length >= 2) {
+      let bestMatch = null;
+      let bestScore = 0.84;
+      for (const [key, val] of Object.entries(state.trade2Stats)) {
+        if ((key.match(/#/g) || []).length !== hashCount) continue;
+        const kTokens = key.replace(/\s*\(local\)$/, "").split(/\s+/).filter((t) => t.length > 1 && t !== "#");
+        if (!kTokens.length) continue;
+        const overlap = tokens.filter((t) => kTokens.includes(t)).length;
+        const score = (2 * overlap) / (tokens.length + kTokens.length);
+        if (score > bestScore) {
+          bestScore = score;
+          bestMatch = val;
+        }
+      }
+      if (bestMatch) return bestMatch;
+    }
+    return null;
   }
 
   function isDiscreteStat(line) {
@@ -256,10 +303,15 @@ Item Level: 81
     for (let i = 1; i < sections.length; i++) {
       const lines = sections[i].split("\n").map((l) => l.trim()).filter(Boolean);
       const isMeta = lines.some((l) =>
-        /^(Requirements:|Item Level:|Quality:|Physical Damage:|Elemental Damage:|Critical Hit Chance:|Attacks per Second:|Armour:|Evasion Rating:|Energy Shield:|Sockets:|Spirit:)/i.test(l)
+        /^(Requirements:|Item Level:|Quality:|Physical Damage:|Elemental Damage:|Chaos Damage:|Critical Hit Chance:|Attacks per Second:|Weapon Range:|Block chance:|Armour:|Evasion Rating:|Energy Shield:|Sockets:|Spirit:|Charm Slots:|Reload Time:|Note:|Limited to:|Radius:)/i.test(l)
       );
 
-      for (const line of lines) {
+      for (const rawLine of lines) {
+        // Skip Ctrl+Alt+C advanced mod headers like { Prefix Modifier "Merciless" (Tier: 1) }
+        if (/^\{.*\}$/.test(rawLine)) continue;
+        const line = stripAdvancedAnnotations(rawLine);
+        if (!line) continue;
+
         if (/^Item Level:\s*(\d+)/i.test(line)) {
           ilvl = parseInt(RegExp.$1, 10);
           continue;
@@ -290,20 +342,22 @@ Item Level: 81
         if (/^Evasion Rating:\s*(\d+)/i.test(line)) { evasion = parseInt(RegExp.$1, 10); continue; }
         if (/^Energy Shield:\s*(\d+)/i.test(line)) { es = parseInt(RegExp.$1, 10); continue; }
 
-        if (!isMeta && !/^(Corrupted|Unidentified|Mirrored|Split)$/i.test(line)) {
+        if (!isMeta && !/^(Corrupted|Unidentified|Mirrored|Split|Place into |Right click |Can only be equipped)/i.test(line)) {
           const norm = normalizeMod(line);
           const isWeap = (ITEM_CLASS_TO_TRADE2_CATEGORY[itemClass] || "").startsWith("weapon.");
           const statMatch = resolveTrade2Stat(line, isWeap);
           const nums = extractNumbers(line);
           const avgVal = nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : null;
+          const discrete = isDiscreteStat(line);
           mods.push({
             raw: line,
             norm,
             statId: statMatch ? statMatch.id : null,
             nums,
             avgVal,
+            customMin: avgVal !== null && avgVal > 0 ? (discrete ? Math.round(avgVal) : Math.max(1, Math.floor(avgVal * 0.8))) : null,
             isImplicit: /\(implicit\)/i.test(line),
-            isDiscrete: isDiscreteStat(line),
+            isDiscrete: discrete,
             isLocalDps: isWeap && isLocalWeaponDpsMod(line),
             isEleRes: /\+?\d+%\s+to (?:fire|cold|lightning|all elemental) resistance/i.test(line) && !/\(implicit\)/i.test(line),
           });
@@ -325,12 +379,14 @@ Item Level: 81
       else totalEleRes += m.avgVal || 0;
     }
     if (totalEleRes >= 25) {
+      const roundedEle = Math.round(totalEleRes);
       mods.unshift({
-        raw: `Total Elemental Resistance: +${Math.round(totalEleRes)}% (pseudo rollup)`,
+        raw: `Total Elemental Resistance: +${roundedEle}% (pseudo rollup)`,
         norm: "+#% total elemental resistance",
         statId: "pseudo.pseudo_total_elemental_resistance",
-        nums: [Math.round(totalEleRes)],
-        avgVal: Math.round(totalEleRes),
+        nums: [roundedEle],
+        avgVal: roundedEle,
+        customMin: Math.max(1, Math.floor(roundedEle * 0.8)),
         isImplicit: false,
         isDiscrete: false,
         isLocalDps: false,
@@ -392,7 +448,7 @@ Item Level: 81
     return badges;
   }
 
-  function buildInstantBuyoutQuery(item, rollPct) {
+  function buildInstantBuyoutQuery(item) {
     const lockExactBase = document.getElementById("lockExactBase")?.checked;
     const query = {
       query: {
@@ -401,6 +457,7 @@ Item Level: 81
         filters: {},
       },
       sort: { price: "asc" },
+      engine: "new",
     };
 
     if (item.rarity.toLowerCase() === "unique" && item.name) {
@@ -416,26 +473,33 @@ Item Level: 81
       }
     }
 
-    const ratio = rollPct / 100;
     item.mods.forEach((m, idx) => {
       if (!state.selectedModIndices.has(idx) || !m.statId) return;
-      const filter = { id: m.statId };
-      if (m.avgVal !== null && m.avgVal > 0) {
-        const minVal = m.isDiscrete ? Math.round(m.avgVal) : Math.max(1, Math.floor(m.avgVal * ratio));
-        filter.value = { min: minVal };
+      const filter = { id: m.statId, disabled: false };
+      if (m.customMin !== null && m.customMin !== "" && !Number.isNaN(Number(m.customMin)) && Number(m.customMin) > 0) {
+        filter.value = { min: Number(m.customMin) };
       }
       query.query.stats[0].filters.push(filter);
     });
 
-    if (item.tradeCategory.startsWith("weapon.") && (item.pdps > 0 || item.edps > 0)) {
-      const eq = {};
-      if (item.pdps >= item.edps && item.pdps > 0) eq.pdps = { min: Math.floor(item.pdps * ratio) };
-      else if (item.tdps > 0) eq.dps = { min: Math.floor(item.tdps * ratio) };
-      if (Object.keys(eq).length) query.query.filters.equipment_filters = { filters: eq };
+    if (state.weaponDpsFilter.enabled && state.weaponDpsFilter.min > 0) {
+      query.query.filters.equipment_filters = {
+        filters: { [state.weaponDpsFilter.type]: { min: Number(state.weaponDpsFilter.min) } },
+      };
     }
 
     if (!Object.keys(query.query.filters).length) delete query.query.filters;
     return query;
+  }
+
+  function updateTradeButtonLabel() {
+    const btn = document.getElementById("btnOpenTrade2");
+    if (!btn || !state.parsedItem) return;
+    const q = buildInstantBuyoutQuery(state.parsedItem);
+    const statCount = q.query.stats[0].filters.length;
+    const dpsCount = q.query.filters?.equipment_filters ? 1 : 0;
+    const total = statCount + dpsCount;
+    btn.textContent = `Open Instant Buyout on Trade2 (${total} filter${total === 1 ? "" : "s"}) ↗`;
   }
 
   function renderParsedItem() {
@@ -491,79 +555,201 @@ Item Level: 81
       <div class="meta-badges-row">${metaBadges}</div>
     `;
 
-    modsEl.innerHTML = item.mods
-      .map((m, idx) => {
-        const checked = state.selectedModIndices.has(idx) ? "checked" : "";
-        let minLabel = "exact";
-        if (m.isDiscrete && m.avgVal !== null) {
-          minLabel = `exact ≥ ${Math.round(m.avgVal)}`;
-        } else if (m.avgVal !== null && m.avgVal > 0) {
-          minLabel = `min ≥ ${Math.max(1, Math.floor((m.avgVal * rollPct) / 100))}`;
-        }
-        const matchedTag = m.isLocalDps
-          ? `<span class="muted-small">covered by DPS</span>`
-          : m.statId
-          ? `<span class="mod-min-val">${minLabel}</span>`
-          : `<span class="muted-small">unmapped</span>`;
-        return `
-          <div class="mod-row">
+    const dpsRowHtml =
+      item.tradeCategory.startsWith("weapon.") && (item.pdps > 0 || item.edps > 0)
+        ? `
+          <div class="mod-row mod-row-dps">
             <label>
-              <input type="checkbox" data-mod-idx="${idx}" ${checked} ${m.statId ? "" : "disabled"}>
-              <span>${escapeHtml(m.raw)}</span>
+              <input type="checkbox" id="cbWeaponDps" ${state.weaponDpsFilter.enabled ? "checked" : ""}>
+              <span><strong>Weapon ${state.weaponDpsFilter.type === "pdps" ? "Physical DPS (pDPS)" : "Total DPS (tDPS)"}</strong></span>
             </label>
-            ${matchedTag}
+            <div class="mod-right-controls">
+              <span class="muted-small">min ≥</span>
+              <input type="number" class="mod-min-input" id="inpWeaponDpsMin" value="${state.weaponDpsFilter.min}" min="1">
+            </div>
           </div>
-        `;
-      })
-      .join("");
+        `
+        : "";
 
-    modsEl.querySelectorAll("input[type='checkbox']").forEach((cb) => {
+    modsEl.innerHTML =
+      dpsRowHtml +
+      item.mods
+        .map((m, idx) => {
+          const checked = state.selectedModIndices.has(idx) ? "checked" : "";
+          const badge = !m.statId
+            ? `<span class="mod-tag-ai" title="Included in Gemini AI Appraisal; no exact Trade2 stat ID">AI-only</span>`
+            : m.isLocalDps
+            ? `<span class="muted-small">covered by DPS</span>`
+            : m.isDiscrete
+            ? `<span class="mod-min-val">exact</span>`
+            : "";
+          const minInput =
+            m.avgVal !== null && m.avgVal > 0
+              ? `<span class="muted-small">min ≥</span><input type="number" class="mod-min-input" data-mod-min-idx="${idx}" value="${m.customMin ?? ""}" min="0" step="1">`
+              : `<span class="mod-min-val">exact</span>`;
+          return `
+            <div class="mod-row">
+              <label>
+                <input type="checkbox" data-mod-idx="${idx}" ${checked}>
+                <span>${escapeHtml(m.raw)}</span>
+              </label>
+              <div class="mod-right-controls">
+                ${badge}
+                ${minInput}
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+
+    const cbDps = document.getElementById("cbWeaponDps");
+    const inpDps = document.getElementById("inpWeaponDpsMin");
+    if (cbDps) {
+      cbDps.addEventListener("change", () => {
+        state.weaponDpsFilter.enabled = cbDps.checked;
+        updateTradeButtonLabel();
+      });
+    }
+    if (inpDps) {
+      inpDps.addEventListener("input", () => {
+        state.weaponDpsFilter.min = Number(inpDps.value) || 0;
+        updateTradeButtonLabel();
+      });
+    }
+
+    modsEl.querySelectorAll("input[type='checkbox'][data-mod-idx]").forEach((cb) => {
       cb.addEventListener("change", () => {
         const idx = Number(cb.dataset.modIdx);
         if (cb.checked) state.selectedModIndices.add(idx);
         else state.selectedModIndices.delete(idx);
+        updateTradeButtonLabel();
       });
     });
+
+    modsEl.querySelectorAll("input.mod-min-input[data-mod-min-idx]").forEach((inp) => {
+      inp.addEventListener("input", () => {
+        const idx = Number(inp.dataset.modMinIdx);
+        if (item.mods[idx]) {
+          item.mods[idx].customMin = inp.value === "" ? null : Number(inp.value);
+          updateTradeButtonLabel();
+        }
+      });
+    });
+
+    const mappedCount = item.mods.filter((m) => m.statId).length;
+    const fb = document.getElementById("parseFeedback");
+    if (fb) fb.textContent = `✓ ${item.mods.length} mods (${mappedCount} mapped to Trade2)`;
+    const toolbar = document.getElementById("modsToolbar");
+    if (toolbar) toolbar.hidden = false;
 
     document.getElementById("btnOpenTrade2").disabled = false;
     document.getElementById("btnCopyTradeJson").disabled = false;
     document.getElementById("btnAiAppraise").disabled = false;
+    updateTradeButtonLabel();
   }
+
+  let reanalyzeCurrentItem = null;
 
   function initPriceChecker() {
     const input = document.getElementById("itemPasteInput");
     const slider = document.getElementById("rollPctSlider");
     const pctDisplay = document.getElementById("rollPctDisplay");
 
-    const analyze = () => {
-      state.parsedItem = parsePoe2Item(input.value);
+    const applySmartDefaults = (item, rollPct) => {
       state.selectedModIndices.clear();
+      const ratio = rollPct / 100;
+      const isWeap = item.tradeCategory.startsWith("weapon.") && (item.pdps > 0 || item.edps > 0);
+      if (isWeap) {
+        const usePdps = item.pdps >= item.edps && item.pdps > 0;
+        state.weaponDpsFilter = {
+          enabled: true,
+          type: usePdps ? "pdps" : "dps",
+          min: Math.max(1, Math.floor((usePdps ? item.pdps : item.tdps) * ratio)),
+        };
+      } else {
+        state.weaponDpsFilter = { enabled: false, type: "pdps", min: 0 };
+      }
+
+      const hasPseudoEle = item.mods.some((m) => m.isEleRes) && item.mods.some((m) => m.isPseudo);
+      item.mods.forEach((m, idx) => {
+        if (m.avgVal !== null && m.avgVal > 0) {
+          m.customMin = m.isDiscrete ? Math.round(m.avgVal) : Math.max(1, Math.floor(m.avgVal * ratio));
+        }
+        if (!m.statId) return;
+        if (isWeap && m.isLocalDps) return; // covered by weapon pDPS / tDPS
+        if (hasPseudoEle && m.isEleRes) return; // covered by Total Elemental Resistance pseudo
+        state.selectedModIndices.add(idx);
+      });
+    };
+
+    const analyze = (flash = false) => {
+      const raw = input.value;
+      const rollPct = Number(slider.value);
+      state.parsedItem = parsePoe2Item(raw);
       const lockBaseCb = document.getElementById("lockExactBase");
       if (state.parsedItem) {
         if (lockBaseCb) lockBaseCb.checked = CHASE_BASES.has(state.parsedItem.baseType);
-        const hasPseudoEle = state.parsedItem.mods.some((m) => m.isEleRes) && state.parsedItem.mods.some((m) => m.isPseudo);
-        state.parsedItem.mods.forEach((m, idx) => {
-          if (!m.statId) return;
-          if (m.isLocalDps) return; // covered by weapon pDPS / tDPS
-          if (hasPseudoEle && m.isEleRes) return; // covered by Total Elemental Resistance pseudo
-          state.selectedModIndices.add(idx);
-        });
+        applySmartDefaults(state.parsedItem, rollPct);
+      } else {
+        state.selectedModIndices.clear();
+        state.weaponDpsFilter = { enabled: false, type: "pdps", min: 0 };
+        const toolbar = document.getElementById("modsToolbar");
+        if (toolbar) toolbar.hidden = true;
       }
       renderParsedItem();
+      if (flash && state.parsedItem) {
+        const card = document.getElementById("parsedItemSummary")?.closest(".glass-card");
+        if (card) {
+          card.classList.remove("card-flash");
+          void card.offsetWidth;
+          card.classList.add("card-flash");
+        }
+      }
     };
+    reanalyzeCurrentItem = analyze;
 
-    document.getElementById("btnParseItem").addEventListener("click", analyze);
-    input.addEventListener("paste", () => setTimeout(analyze, 30));
+    document.getElementById("btnParseItem").addEventListener("click", () => analyze(true));
+    input.addEventListener("paste", () => setTimeout(() => analyze(true), 30));
 
     slider.addEventListener("input", () => {
-      pctDisplay.textContent = `${slider.value}%`;
-      if (state.parsedItem) renderParsedItem();
+      const rollPct = Number(slider.value);
+      pctDisplay.textContent = `${rollPct}%`;
+      if (state.parsedItem) {
+        const ratio = rollPct / 100;
+        if (state.weaponDpsFilter.enabled) {
+          const baseDps = state.weaponDpsFilter.type === "pdps" ? state.parsedItem.pdps : state.parsedItem.tdps;
+          state.weaponDpsFilter.min = Math.max(1, Math.floor(baseDps * ratio));
+        }
+        state.parsedItem.mods.forEach((m) => {
+          if (m.avgVal !== null && m.avgVal > 0) {
+            m.customMin = m.isDiscrete ? Math.round(m.avgVal) : Math.max(1, Math.floor(m.avgVal * ratio));
+          }
+        });
+        renderParsedItem();
+      }
+    });
+
+    document.getElementById("btnModsSmart")?.addEventListener("click", () => {
+      if (!state.parsedItem) return;
+      applySmartDefaults(state.parsedItem, Number(slider.value));
+      renderParsedItem();
+    });
+    document.getElementById("btnModsAll")?.addEventListener("click", () => {
+      if (!state.parsedItem) return;
+      state.parsedItem.mods.forEach((_, idx) => state.selectedModIndices.add(idx));
+      renderParsedItem();
+    });
+    document.getElementById("btnModsNone")?.addEventListener("click", () => {
+      if (!state.parsedItem) return;
+      state.selectedModIndices.clear();
+      state.weaponDpsFilter.enabled = false;
+      renderParsedItem();
     });
 
     document.querySelectorAll(".sample-btns [data-sample]").forEach((btn) => {
       btn.addEventListener("click", () => {
         input.value = SAMPLES[btn.dataset.sample] || "";
-        analyze();
+        analyze(true);
       });
     });
 
@@ -571,19 +757,26 @@ Item Level: 81
       input.value = "";
       state.parsedItem = null;
       document.getElementById("aiAppraisalBox").hidden = true;
+      const toolbar = document.getElementById("modsToolbar");
+      if (toolbar) toolbar.hidden = true;
       renderParsedItem();
     });
 
     document.getElementById("btnOpenTrade2").addEventListener("click", () => {
       if (!state.parsedItem) return;
-      const q = buildInstantBuyoutQuery(state.parsedItem, Number(slider.value));
+      const q = buildInstantBuyoutQuery(state.parsedItem);
+      const hasFilters = q.query.stats[0].filters.length > 0 || Boolean(q.query.filters?.equipment_filters) || state.parsedItem.rarity.toLowerCase() === "unique";
+      if (!hasFilters) {
+        alert("Select at least 1 mod (or Weapon DPS) in the Mods Breakdown before opening Trade2, otherwise PoE 2 Trade will open a generic search.");
+        return;
+      }
       const url = `${TRADE2_BASE}?q=${encodeURIComponent(JSON.stringify(q))}`;
       window.open(url, "_blank", "noopener");
     });
 
     document.getElementById("btnCopyTradeJson").addEventListener("click", async () => {
       if (!state.parsedItem) return;
-      const q = buildInstantBuyoutQuery(state.parsedItem, Number(slider.value));
+      const q = buildInstantBuyoutQuery(state.parsedItem);
       await navigator.clipboard.writeText(JSON.stringify(q, null, 2));
       const btn = document.getElementById("btnCopyTradeJson");
       btn.textContent = "Copied Instant Buyout JSON ✓";
@@ -599,14 +792,25 @@ Item Level: 81
       badge.textContent = "Analyzing...";
       body.textContent = "Querying Gemini via GLG secure Render proxy...";
 
+      const selectedLines = [];
+      if (state.weaponDpsFilter.enabled && state.weaponDpsFilter.min > 0) {
+        selectedLines.push(`- Weapon ${state.weaponDpsFilter.type.toUpperCase()} >= ${state.weaponDpsFilter.min}`);
+      }
+      state.parsedItem.mods.forEach((m, idx) => {
+        if (!state.selectedModIndices.has(idx)) return;
+        const minTxt = m.customMin ? ` (target min >= ${m.customMin})` : "";
+        selectedLines.push(`- ${m.raw}${minTxt}`);
+      });
+      const lockBase = document.getElementById("lockExactBase")?.checked;
+
       try {
         const divChaos = state.economy?.rates?.chaos || 19.6;
         const divEx = state.economy?.rates?.exalted || 353;
         const text = await callGeminiProxy(
-          `Appraise this Path of Exile 2 (Patch 1.0 - Conquerors of Wraeclast) item for Instant Buyout market value.\nLIVE EXCHANGE RATES: 1 Divine Orb = ${divChaos} Chaos Orbs = ${divEx} Exalted Orbs.\nNote: 1.0 has high population inflation — starter rares sell for 1-5c while top-end chase breakpoints (+3/+4/+5 skills, high pDPS, Master at Arms swords, Dualstring bows, Chaos Res) command heavy meta tax.\nList: 1) Estimated Instant Buyout Price Range, 2) Key Value Drivers, 3) Best 1.0 Build Archetypes, 4) Crafting/Rune Tip.\n\nITEM:\n${input.value}`,
+          `Appraise this Path of Exile 2 (Patch 1.0 - Conquerors of Wraeclast) item for Instant Buyout market value.\nLIVE EXCHANGE RATES: 1 Divine Orb = ${divChaos} Chaos Orbs = ${divEx} Exalted Orbs.\nSEARCH SCOPE: ${lockBase ? `Exact Base (${state.parsedItem.baseType})` : `Category (${state.parsedItem.tradeCategory || state.parsedItem.itemClass})`}\nUSER'S TARGETED COMP FILTERS (focus your primary price range strictly on these selected mods & min rolls):\n${selectedLines.length ? selectedLines.join("\n") : "(All mods)"}\n\nProvide:\n1) Targeted Instant Buyout Price Range (strictly for the user's selected filters above)\n2) Full-Item Upside (if extra unchecked mods or open affixes add value)\n3) Key 1.0 Meta Demand & Crafting/Rune Tip.\n\nFULL ITEM:\n${input.value}`,
           "You are an expert Path of Exile 2 (1.0 Conquerors of Wraeclast) trade appraiser. Never confuse PoE 1 mechanics with PoE 2. Be concise, practical, and give realistic Instant Buyout prices."
         );
-        badge.textContent = "Appraisal Ready";
+        badge.textContent = "Targeted Appraisal Ready";
         body.textContent = text;
       } catch (err) {
         badge.textContent = "Proxy Offline";
@@ -1665,6 +1869,9 @@ Item Level: 81
         const statsJson = await statsRes.json();
         state.trade2Stats = statsJson.stats || statsJson;
         document.getElementById("statMatchBadge").textContent = `${Object.keys(state.trade2Stats).length.toLocaleString()} PoE2 Trade2 stats ready`;
+        if (reanalyzeCurrentItem && document.getElementById("itemPasteInput")?.value.trim()) {
+          reanalyzeCurrentItem(false);
+        }
       }
       if (skillsRes.ok) {
         const sd = await skillsRes.json();
