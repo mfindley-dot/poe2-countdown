@@ -1062,3 +1062,65 @@ button:disabled {
   background: rgba(251, 191, 36, 0.3);
 }
 
+/* Stash Regex Builder */
+.regex-output-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.regex-output-input {
+  flex: 1;
+  min-width: 260px;
+  background: rgba(8, 7, 6, 0.95);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  padding: 10px 12px;
+  color: var(--gold-bright);
+  font-family: var(--font-mono);
+  font-size: 0.86rem;
+}
+.char-count-over {
+  background: rgba(248, 113, 113, 0.18) !important;
+  border-color: var(--crimson) !important;
+  color: var(--crimson) !important;
+}
+.regex-group-title {
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--gold);
+  margin: 12px 0 6px;
+}
+.regex-group-title:first-child { margin-top: 0; }
+.regex-chip-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.regex-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 0.76rem;
+  color: var(--text-main);
+  cursor: pointer;
+  user-select: none;
+  transition: all 0.15s ease;
+}
+.regex-chip:hover { border-color: var(--border-strong); }
+.regex-chip.inc-on {
+  background: rgba(52, 211, 153, 0.14);
+  border-color: var(--emerald);
+  color: var(--emerald);
+}
+.regex-chip.exc-on {
+  background: rgba(248, 113, 113, 0.14);
+  border-color: var(--crimson);
+  color: var(--crimson);
+}
+

@@ -2052,7 +2052,224 @@ Item Level: 81
   }
 
   // =========================================================================
-  // 8. STATIC DATA LOADER (PoE 2 1.0 JSON PACKS)
+  // 8. IN-GAME STASH REGEX & TABLET / WAYSTONE GOLDMINE BUILDER
+  // =========================================================================
+  const REGEX_INCLUDE_GROUPS = [
+    {
+      title: "🩸 Ritual Tablet Jackpots (Multi-Div)",
+      items: [
+        { id: "rit_reroll", label: "Extra Reroll Favours", pat: "reroll" },
+        { id: "rit_omen", label: "Omen Chance", pat: "omen" },
+        { id: "rit_defer", label: "Defer Cost / Tribute", pat: "defer|tribute" },
+        { id: "rit_revived", label: "Revived Magic/Rare", pat: "revived" },
+      ],
+    },
+    {
+      title: "🌀 Delirium Tablet Jackpots",
+      items: [
+        { id: "del_never", label: "Fog Never Dissipates", pat: "never dissip" },
+        { id: "del_frac", label: "Fracturing Mirrors", pat: "fractur" },
+        { id: "del_boss", label: "Unique Bosses", pat: "unique boss" },
+        { id: "del_sim", label: "Simulacrum / Delirious", pat: "simulacrum|delirious" },
+      ],
+    },
+    {
+      title: "🖐️ Breach Tablet Jackpots",
+      items: [
+        { id: "br_vruun", label: "Vruun, Marshal of Xesht", pat: "vruun" },
+        { id: "br_hive", label: "Hiveblood Quantity", pat: "hiveblood" },
+        { id: "br_womb", label: "Wombgifts +1 Level", pat: "wombgift" },
+        { id: "br_waves", label: "Additional Waves", pat: "additional waves" },
+        { id: "br_eff", label: "Rare Breach Effectiveness", pat: "effectiveness of rare" },
+      ],
+    },
+    {
+      title: "🕳️ Abyss & Expedition Jackpots",
+      items: [
+        { id: "ab_depths", label: "Abyssal Depths", pat: "abyssal depths" },
+        { id: "ab_desec", label: "Desecrated Currency", pat: "desecrated" },
+        { id: "exp_ver", label: "Verisium Remnants", pat: "verisium" },
+        { id: "exp_runic", label: "Runic Monster Modifiers", pat: "runic" },
+        { id: "exp_surp", label: "Surpassing Chance", pat: "surpassing" },
+      ],
+    },
+    {
+      title: "✨ Universal Tablet & Waystone Value",
+      items: [
+        { id: "uni_mod", label: "+1 Additional Random Mod", pat: "additional random" },
+        { id: "uni_chest", label: "Additional Rare Chests", pat: "rare chests" },
+        { id: "uni_eff", label: "Monster Effectiveness", pat: "effectiveness" },
+        { id: "uni_rar", label: "Rarity of Items in Map", pat: "rarity of items" },
+        { id: "uni_rare", label: "Number of Rare Monsters", pat: "number of rare" },
+        { id: "uni_pack", label: "Increased Pack Size", pat: "pack size" },
+        { id: "ws_t1516", label: "Waystone Tier 15–16", pat: "tier 1[56]" },
+      ],
+    },
+    {
+      title: "💎 High-Value Rare Gear Sweep",
+      items: [
+        { id: "gear_lvl", label: "+Level of all Skills", pat: "level of all" },
+        { id: "gear_spirit", label: "+Spirit", pat: "to spirit" },
+        { id: "gear_chaos", label: "Chaos Resistance", pat: "chaos resist" },
+        { id: "gear_ms", label: "Movement Speed", pat: "movement speed" },
+        { id: "gear_crit", label: "Crit Damage Bonus", pat: "critical damage" },
+      ],
+    },
+  ];
+
+  const REGEX_EXCLUDE_GROUPS = [
+    {
+      title: "🚫 Rippy / Brick Waystone Mods",
+      items: [
+        { id: "ex_temp", label: "Temporal Chains", pat: "temporal" },
+        { id: "ex_maxres", label: "-Max Player Res", pat: "maximum player" },
+        { id: "ex_recov", label: "Less Recovery / Leech", pat: "recovery" },
+        { id: "ex_chill", label: "Chilled Ground", pat: "chilled ground" },
+        { id: "ex_ignite", label: "Ignited Ground", pat: "ignited ground" },
+        { id: "ex_shock", label: "Shocked Ground", pat: "shocked ground" },
+        { id: "ex_elew", label: "Elemental Weakness", pat: "elemental weakness" },
+        { id: "ex_pen", label: "Monsters Penetrate Res", pat: "penetrates" },
+        { id: "ex_chaos", label: "Extra Chaos Damage", pat: "extra chaos" },
+        { id: "ex_crit", label: "Monster Crit Chance/Dmg", pat: "critical hit" },
+        { id: "ex_arm", label: "Break Armour", pat: "break armour" },
+        { id: "ex_bleed", label: "Avoid Bleeding/Ailments", pat: "avoid.*bleed" },
+      ],
+    },
+  ];
+
+  const REGEX_PRESETS = {
+    jackpot_tablets: {
+      mode: "or",
+      inc: ["rit_reroll", "rit_omen", "del_never", "del_frac", "br_vruun", "br_hive", "br_womb", "ab_depths", "ab_desec", "exp_ver", "uni_mod", "uni_chest"],
+      exc: [],
+    },
+    ritual_tablets: { mode: "or", inc: ["rit_reroll", "rit_omen", "rit_defer", "rit_revived"], exc: [] },
+    delirium_tablets: { mode: "or", inc: ["del_never", "del_frac", "del_boss", "del_sim"], exc: [] },
+    breach_tablets: { mode: "or", inc: ["br_vruun", "br_hive", "br_womb", "br_waves", "br_eff"], exc: [] },
+    abyss_exp_tablets: { mode: "or", inc: ["ab_depths", "ab_desec", "exp_ver", "exp_runic", "exp_surp"], exc: [] },
+    safe_waystones: { mode: "and", inc: ["ws_t1516"], exc: ["ex_temp", "ex_maxres", "ex_recov", "ex_chill", "ex_pen", "ex_elew"] },
+    rare_gear: { mode: "or", inc: ["gear_lvl", "gear_spirit", "gear_chaos", "gear_ms", "gear_crit"], exc: [] },
+  };
+
+  function initStashRegex() {
+    const incSelected = new Set();
+    const excSelected = new Set();
+    const allIncMap = new Map();
+    const allExcMap = new Map();
+
+    const renderGroup = (containerId, groups, selSet, mapObj, onClass) => {
+      const wrap = document.getElementById(containerId);
+      if (!wrap) return;
+      wrap.innerHTML = groups
+        .map((g) => {
+          const chips = g.items
+            .map((it) => {
+              mapObj.set(it.id, it.pat);
+              return `<label class="regex-chip" data-rx-id="${it.id}"><input type="checkbox" hidden><span>${escapeHtml(it.label)}</span></label>`;
+            })
+            .join("");
+          return `<div class="regex-group-title">${g.title}</div><div class="regex-chip-grid">${chips}</div>`;
+        })
+        .join("");
+
+      wrap.querySelectorAll(".regex-chip").forEach((chip) => {
+        chip.addEventListener("click", (e) => {
+          e.preventDefault();
+          const id = chip.dataset.rxId;
+          if (selSet.has(id)) selSet.delete(id);
+          else selSet.add(id);
+          syncUI();
+        });
+      });
+    };
+
+    const syncUI = () => {
+      document.querySelectorAll("#regexIncludeGroups .regex-chip").forEach((c) => {
+        c.classList.toggle("inc-on", incSelected.has(c.dataset.rxId));
+      });
+      document.querySelectorAll("#regexExcludeGroups .regex-chip").forEach((c) => {
+        c.classList.toggle("exc-on", excSelected.has(c.dataset.rxId));
+      });
+
+      const mode = document.getElementById("regexJoinMode")?.value || "or";
+      const customInc = (document.getElementById("regexCustomInc")?.value || "").trim();
+      const customExc = (document.getElementById("regexCustomExc")?.value || "").trim();
+
+      const incPats = Array.from(incSelected).map((id) => allIncMap.get(id)).filter(Boolean);
+      if (customInc) incPats.push(customInc);
+
+      const excPats = Array.from(excSelected).map((id) => allExcMap.get(id)).filter(Boolean);
+      if (customExc) excPats.push(customExc);
+
+      const parts = [];
+      if (incPats.length) {
+        if (mode === "and") {
+          incPats.forEach((p) => parts.push(p.includes(" ") || p.includes("|") ? `"${p}"` : p));
+        } else {
+          parts.push(`"${incPats.join("|")}"`);
+        }
+      }
+      if (excPats.length) {
+        parts.push(`!"${excPats.join("|")}"`);
+      }
+
+      const out = parts.join(" ");
+      const outEl = document.getElementById("regexOutput");
+      const cntEl = document.getElementById("regexCharCount");
+      if (outEl) outEl.value = out;
+      if (cntEl) {
+        cntEl.textContent = `${out.length} / 250 chars`;
+        cntEl.classList.toggle("char-count-over", out.length > 250);
+      }
+    };
+
+    renderGroup("regexIncludeGroups", REGEX_INCLUDE_GROUPS, incSelected, allIncMap, "inc-on");
+    renderGroup("regexExcludeGroups", REGEX_EXCLUDE_GROUPS, excSelected, allExcMap, "exc-on");
+
+    document.getElementById("regexJoinMode")?.addEventListener("change", syncUI);
+    document.getElementById("regexCustomInc")?.addEventListener("input", syncUI);
+    document.getElementById("regexCustomExc")?.addEventListener("input", syncUI);
+
+    document.querySelectorAll("[data-regex-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const p = REGEX_PRESETS[btn.dataset.regexPreset];
+        if (!p) return;
+        incSelected.clear();
+        excSelected.clear();
+        p.inc.forEach((id) => incSelected.add(id));
+        p.exc.forEach((id) => excSelected.add(id));
+        const modeEl = document.getElementById("regexJoinMode");
+        if (modeEl) modeEl.value = p.mode || "or";
+        syncUI();
+      });
+    });
+
+    document.getElementById("btnClearRegex")?.addEventListener("click", () => {
+      incSelected.clear();
+      excSelected.clear();
+      const ci = document.getElementById("regexCustomInc");
+      const ce = document.getElementById("regexCustomExc");
+      if (ci) ci.value = "";
+      if (ce) ce.value = "";
+      syncUI();
+    });
+
+    document.getElementById("btnCopyRegex")?.addEventListener("click", async () => {
+      const val = document.getElementById("regexOutput")?.value || "";
+      if (!val) return;
+      await navigator.clipboard.writeText(val);
+      const btn = document.getElementById("btnCopyRegex");
+      btn.textContent = "Copied ✓";
+      setTimeout(() => (btn.textContent = "Copy Regex"), 1600);
+    });
+
+    // Load All Jackpot Tablets by default so it's immediately useful
+    REGEX_PRESETS.jackpot_tablets.inc.forEach((id) => incSelected.add(id));
+    syncUI();
+  }
+
+  // =========================================================================
+  // 9. STATIC DATA LOADER (PoE 2 1.0 JSON PACKS)
   // =========================================================================
   async function loadDataPacks() {
     try {
@@ -2111,6 +2328,7 @@ Item Level: 81
     initWeightedSearch();
     initBuildAndTree();
     initDamagePipeline();
+    initStashRegex();
     loadDataPacks();
   });
 })();
