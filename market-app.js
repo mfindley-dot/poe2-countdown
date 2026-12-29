@@ -2139,14 +2139,35 @@ Item Level: 81
 
   const REGEX_PRESETS = {
     jackpot_tablets: {
-      mode: "or",
-      inc: ["rit_reroll", "rit_omen", "del_never", "del_frac", "br_vruun", "br_hive", "br_womb", "ab_depths", "ab_desec", "exp_ver", "uni_mod", "uni_chest"],
+      raw: '"additional time|twice as many|never dissip|vruun|[5-9]\\d%.*(omen|hiveblood|wombgift)|additional random" "effectiveness|rarity of|pack size|number of rare"',
+      inc: [],
       exc: [],
     },
-    ritual_tablets: { mode: "or", inc: ["rit_reroll", "rit_omen", "rit_defer", "rit_revived"], exc: [] },
-    delirium_tablets: { mode: "or", inc: ["del_never", "del_frac", "del_boss", "del_sim"], exc: [] },
-    breach_tablets: { mode: "or", inc: ["br_vruun", "br_hive", "br_womb", "br_waves", "br_eff"], exc: [] },
-    abyss_exp_tablets: { mode: "or", inc: ["ab_depths", "ab_desec", "exp_ver", "exp_runic", "exp_surp"], exc: [] },
+    breach_tablets: {
+      raw: '"vruun|[4-9]\\d%.*(hiveblood|wombgift)|[3-9] additional (waves|rare)|1[5-9]%.*effectiveness of rare" "effectiveness|rarity of|pack size|number of rare"',
+      inc: [],
+      exc: [],
+    },
+    ritual_tablets: {
+      raw: '"additional time|twice as many|[5-9]\\d%.*omen|2[5-9]% reduced tribute" "omen|reduced tribute|number of rare|pack size|rarity of|sooner"',
+      inc: [],
+      exc: [],
+    },
+    delirium_tablets: {
+      raw: '"never dissip|fractur|unique boss|mirror shard|pauses the|simulacrum" "effectiveness|rarity of|pack size|rare chests|number of rare|delirious"',
+      inc: [],
+      exc: [],
+    },
+    abyss_exp_tablets: {
+      raw: '"abyssal depths|twice as likely|additional abyss|desecrated|verisium|logbook|surpassing|buried strongbox|vaal relic" "effectiveness|number of rare|additional random|rarity of|runic"',
+      inc: [],
+      exc: [],
+    },
+    overseer_tablets: {
+      raw: '"additional random|additional rare modifier|1[4-9]%.*effectiveness|[12]\\d%.*quantity.*boss" "effectiveness|rarity of|number of rare|strongbox|rogue exile|azmeri"',
+      inc: [],
+      exc: [],
+    },
     safe_waystones: { mode: "and", inc: ["ws_t1516"], exc: ["ex_temp", "ex_maxres", "ex_recov", "ex_chill", "ex_pen", "ex_elew"] },
     rare_gear: { mode: "or", inc: ["gear_lvl", "gear_spirit", "gear_chaos", "gear_ms", "gear_crit"], exc: [] },
   };
@@ -2230,12 +2251,27 @@ Item Level: 81
     document.getElementById("regexCustomInc")?.addEventListener("input", syncUI);
     document.getElementById("regexCustomExc")?.addEventListener("input", syncUI);
 
+    const setOutputText = (out) => {
+      const outEl = document.getElementById("regexOutput");
+      const cntEl = document.getElementById("regexCharCount");
+      if (outEl) outEl.value = out;
+      if (cntEl) {
+        cntEl.textContent = `${out.length} / 250 chars`;
+        cntEl.classList.toggle("char-count-over", out.length > 250);
+      }
+    };
+
     document.querySelectorAll("[data-regex-preset]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const p = REGEX_PRESETS[btn.dataset.regexPreset];
         if (!p) return;
         incSelected.clear();
         excSelected.clear();
+        if (p.raw) {
+          syncUI();
+          setOutputText(p.raw);
+          return;
+        }
         p.inc.forEach((id) => incSelected.add(id));
         p.exc.forEach((id) => excSelected.add(id));
         const modeEl = document.getElementById("regexJoinMode");
@@ -2263,9 +2299,9 @@ Item Level: 81
       setTimeout(() => (btn.textContent = "Copy Regex"), 1600);
     });
 
-    // Load All Jackpot Tablets by default so it's immediately useful
-    REGEX_PRESETS.jackpot_tablets.inc.forEach((id) => incSelected.add(id));
+    // Load Sniper Jackpot Tablets preset by default
     syncUI();
+    setOutputText(REGEX_PRESETS.jackpot_tablets.raw);
   }
 
   // =========================================================================
