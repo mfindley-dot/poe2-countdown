@@ -17,6 +17,7 @@
   // Global State
   const state = {
     trade2Stats: {},      // normalized text -> { id, t }
+    modTiers: null,       // poe2_mod_tiers_1_0.json
     skills: [],           // 419 PoE2 1.0 skills
     treeData: null,       // 5,458 PoE2 1.0 passive nodes
     economy: null,        // live poe2_economy_live.json
@@ -72,6 +73,139 @@
     "Siphoning Wand",
     "Gothic Quarterstaff",
   ]);
+
+  // Maps PoE2 Item Class -> ModItem.lua / ModJewel.lua weightKey tags + exclusions
+  const ITEM_CLASS_TO_MOD_TAGS = {
+    "One Hand Swords": { inc: ["sword", "one_hand_weapon", "weapon"], exc: ["two_hand_weapon"] },
+    "Two Hand Swords": { inc: ["sword", "two_hand_weapon", "weapon"], exc: ["one_hand_weapon"] },
+    "One Hand Axes": { inc: ["axe", "one_hand_weapon", "weapon"], exc: ["two_hand_weapon"] },
+    "Two Hand Axes": { inc: ["axe", "two_hand_weapon", "weapon"], exc: ["one_hand_weapon"] },
+    "One Hand Maces": { inc: ["mace", "one_hand_weapon", "weapon"], exc: ["two_hand_weapon"] },
+    "Two Hand Maces": { inc: ["mace", "two_hand_weapon", "weapon"], exc: ["one_hand_weapon"] },
+    "Bows": { inc: ["bow", "ranged", "two_hand_weapon", "weapon"], exc: ["one_hand_weapon"] },
+    "Crossbows": { inc: ["crossbow", "ranged", "two_hand_weapon", "weapon"], exc: ["one_hand_weapon"] },
+    "Quarterstaves": { inc: ["warstaff", "two_hand_weapon", "weapon"], exc: ["one_hand_weapon"] },
+    "Staves": { inc: ["staff", "two_hand_weapon", "weapon"], exc: ["one_hand_weapon"] },
+    "Wands": { inc: ["wand", "one_hand_weapon", "weapon"], exc: ["two_hand_weapon"] },
+    "Sceptres": { inc: ["sceptre", "one_hand_weapon", "weapon"], exc: ["two_hand_weapon"] },
+    "Daggers": { inc: ["dagger", "one_hand_weapon", "weapon"], exc: ["two_hand_weapon"] },
+    "Spears": { inc: ["spear", "one_hand_weapon", "weapon"], exc: ["two_hand_weapon"] },
+    "Flails": { inc: ["flail", "one_hand_weapon", "weapon"], exc: ["two_hand_weapon"] },
+    "Claws": { inc: ["claw", "one_hand_weapon", "weapon"], exc: ["two_hand_weapon"] },
+    "Rings": { inc: ["ring"], exc: [] },
+    "Amulets": { inc: ["amulet"], exc: [] },
+    "Belts": { inc: ["belt"], exc: [] },
+    "Body Armours": { inc: ["body_armour", "armour", "str_armour", "dex_armour", "int_armour", "str_dex_armour", "str_int_armour", "dex_int_armour", "str_dex_int_armour"], exc: [] },
+    "Helmets": { inc: ["helmet", "armour", "str_armour", "dex_armour", "int_armour", "str_dex_armour", "str_int_armour", "dex_int_armour", "str_dex_int_armour"], exc: [] },
+    "Gloves": { inc: ["gloves", "armour", "str_armour", "dex_armour", "int_armour", "str_dex_armour", "str_int_armour", "dex_int_armour", "str_dex_int_armour"], exc: [] },
+    "Boots": { inc: ["boots", "armour", "str_armour", "dex_armour", "int_armour", "str_dex_armour", "str_int_armour", "dex_int_armour", "str_dex_int_armour"], exc: [] },
+    "Shields": { inc: ["shield", "str_shield", "str_dex_shield", "str_int_shield", "armour"], exc: [] },
+    "Bucklers": { inc: ["shield", "armour"], exc: [] },
+    "Foci": { inc: ["focus", "armour"], exc: [] },
+    "Quivers": { inc: ["quiver"], exc: [] },
+    "Jewels": { inc: ["strjewel", "dexjewel", "intjewel"], exc: [] },
+  };
+
+  function getTierForValue(ladder, val) {
+    if (!ladder || !ladder.length || val === null || val === undefined || Number.isNaN(Number(val))) return null;
+    const v = Number(val);
+    for (let i = 0; i < ladder.length; i++) {
+      if (v >= ladder[i].min && v <= ladder[i].max) return { idx: i, tier: i + 1, entry: ladder[i] };
+    }
+    // If above T1 max -> T1; if below lowest min -> lowest tier
+    if (v > ladder[0].max) return { idx: 0, tier: 1, entry: ladder[0] };
+    // Find nearest bracket by lower bound
+    for (let i = 0; i < ladder.length; i++) {
+      if (v >= ladder[i].min) return { idx: i, tier: i + 1, entry: ladder[i] };
+    }
+    return { idx: ladder.length - 1, tier: ladder.length, entry: ladder[ladder.length - 1] };
+  }
+
+  function lookupModTierInfo(mod, itemClass) {
+    if (!state.modTiers?.byHash || !mod.statId || mod.isPseudo || mod.isImplicit) return null;
+    const mHash = String(mod.statId).match(/stat_(\d+)/);
+    if (!mHash) return null;
+    const rawList = state.modTiers.byHash[mHash[1]];
+    if (!rawList || !rawList.length) return null;
+
+    // Filter to slot-applicable tags (and exclude 2H-only mods on 1H weapons & vice versa)
+    const slotRule = ITEM_CLASS_TO_MOD_TAGS[itemClass];
+    let pool = rawList;
+    if (slotRule) {
+      const slotFiltered = rawList.filter((e) => {
+        if (!e.tags || !e.tags.length) return false;
+        const hasExc = slotRule.exc.some((x) => e.tags.includes(x)) && !slotRule.inc.some((x) => x !== "weapon" && x !== "sword" && x !== "axe" && x !== "mace" && e.tags.includes(x));
+        if (hasExc) return false;
+        return slotRule.inc.some((t) => e.tags.includes(t));
+      });
+      if (slotFiltered.length) pool = slotFiltered;
+    }
+
+    // Prefer non-hybrid single-line mods over hybrid multi-line mods
+    const purePool = pool.filter((e) => !e.h);
+    if (purePool.length) pool = purePool;
+
+    // Group by mod group and pick the group that best matches advAffix or brackets avgVal
+    const byGroup = new Map();
+    for (const e of pool) {
+      if (!byGroup.has(e.g)) byGroup.set(e.g, []);
+      byGroup.get(e.g).push(e);
+    }
+
+    let bestLadder = null;
+    if (mod.advAffix) {
+      for (const arr of byGroup.values()) {
+        if (arr.some((e) => e.a && e.a.toLowerCase() === mod.advAffix.toLowerCase())) {
+          bestLadder = arr;
+          break;
+        }
+      }
+    }
+    if (!bestLadder) {
+      // Pick group with exact range hit for avgVal (tiebreak: largest ladder)
+      let bestScore = -1;
+      for (const arr of byGroup.values()) {
+        const hit = mod.avgVal !== null && arr.some((e) => mod.avgVal >= e.min && mod.avgVal <= e.max);
+        const score = (hit ? 1000 : 0) + arr.length;
+        if (score > bestScore) {
+          bestScore = score;
+          bestLadder = arr;
+        }
+      }
+    }
+    if (!bestLadder || !bestLadder.length) return null;
+
+    // Deduplicate by (min, max) and sort descending so index 0 = T1 (best)
+    const seen = new Set();
+    const ladder = [];
+    for (const e of [...bestLadder].sort((a, b) => b.max - a.max || b.lvl - a.lvl)) {
+      const key = `${e.min}-${e.max}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      ladder.push(e);
+    }
+
+    const hit = getTierForValue(ladder, mod.avgVal);
+    if (!hit) return null;
+    const entry = hit.entry;
+    const span = entry.max - entry.min;
+    const pctInTier = span > 0 && mod.avgVal !== null ? Math.min(100, Math.max(0, Math.round(((mod.avgVal - entry.min) / span) * 100))) : 100;
+
+    return {
+      tier: hit.tier,
+      totalTiers: ladder.length,
+      p: entry.p,
+      affix: entry.a,
+      lvl: entry.lvl,
+      min: entry.min,
+      max: entry.max,
+      rng: entry.rng,
+      pctInTier,
+      nextTier: hit.idx > 0 ? { tier: hit.idx, ...ladder[hit.idx - 1] } : null,
+      topTier: ladder[0],
+      ladder,
+    };
+  }
 
   // Sample PoE 2 (1.0) Items
   const SAMPLES = {
@@ -306,9 +440,16 @@ Item Level: 81
         /^(Requirements:|Item Level:|Quality:|Physical Damage:|Elemental Damage:|Chaos Damage:|Critical Hit Chance:|Attacks per Second:|Weapon Range:|Block chance:|Armour:|Evasion Rating:|Energy Shield:|Sockets:|Spirit:|Charm Slots:|Reload Time:|Note:|Limited to:|Radius:)/i.test(l)
       );
 
+      let pendingAdv = null;
       for (const rawLine of lines) {
-        // Skip Ctrl+Alt+C advanced mod headers like { Prefix Modifier "Merciless" (Tier: 1) }
-        if (/^\{.*\}$/.test(rawLine)) continue;
+        // Capture Ctrl+Alt+C advanced mod headers like { Prefix Modifier "Merciless" (Tier: 1) }
+        if (/^\{.*\}$/.test(rawLine)) {
+          const hm = rawLine.match(/\{\s*(Prefix|Suffix|Implicit)\s+Modifier\s+"([^"]+)"(?:\s*\(Tier:\s*(\d+)\))?/i);
+          if (hm) {
+            pendingAdv = { type: hm[1], affix: hm[2], tier: hm[3] ? parseInt(hm[3], 10) : null };
+          }
+          continue;
+        }
         const line = stripAdvancedAnnotations(rawLine);
         if (!line) continue;
 
@@ -349,7 +490,7 @@ Item Level: 81
           const nums = extractNumbers(line);
           const avgVal = nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : null;
           const discrete = isDiscreteStat(line);
-          mods.push({
+          const modObj = {
             raw: line,
             norm,
             statId: statMatch ? statMatch.id : null,
@@ -360,7 +501,14 @@ Item Level: 81
             isDiscrete: discrete,
             isLocalDps: isWeap && isLocalWeaponDpsMod(line),
             isEleRes: /\+?\d+%\s+to (?:fire|cold|lightning|all elemental) resistance/i.test(line) && !/\(implicit\)/i.test(line),
-          });
+            advAffix: pendingAdv?.affix || null,
+            advTier: pendingAdv?.tier || null,
+            advType: pendingAdv?.type || null,
+            tierInfo: null,
+          };
+          modObj.tierInfo = lookupModTierInfo(modObj, itemClass);
+          mods.push(modObj);
+          pendingAdv = null;
         }
       }
     }
@@ -587,16 +735,44 @@ Item Level: 81
             m.avgVal !== null && m.avgVal > 0
               ? `<span class="muted-small">min ≥</span><input type="number" class="mod-min-input" data-mod-min-idx="${idx}" value="${m.customMin ?? ""}" min="0" step="1">`
               : `<span class="mod-min-val">exact</span>`;
-          return `
-            <div class="mod-row">
-              <label>
-                <input type="checkbox" data-mod-idx="${idx}" ${checked}>
-                <span>${escapeHtml(m.raw)}</span>
-              </label>
-              <div class="mod-right-controls">
-                ${badge}
-                ${minInput}
+          const ti = m.tierInfo;
+          const tierClass = ti ? (ti.tier === 1 ? "tier-t1" : ti.tier === 2 ? "tier-t2" : ti.tier === 3 ? "tier-t3" : "tier-tlow") : "";
+          const tierPill = ti
+            ? `<span class="tier-pill ${tierClass}" title="${escapeHtml(`${ti.p === "P" ? "Prefix" : "Suffix"} "${ti.affix}" · iLvl ${ti.lvl} · Tier ${ti.tier} of ${ti.totalTiers}`)}">T${ti.tier}</span><span class="affix-ps-pill">${ti.p}</span>`
+            : "";
+
+          let tierSubHtml = "";
+          if (ti) {
+            const minTierHit = m.customMin !== null && m.customMin !== "" ? getTierForValue(ti.ladder, m.customMin) : null;
+            const droppedTier = minTierHit && minTierHit.tier > ti.tier;
+            const snapBtn = droppedTier
+              ? `<button type="button" class="btn-snap-tier" data-snap-idx="${idx}" data-snap-val="${ti.min}" title="Your search min (${m.customMin}) drops down into T${minTierHit.tier}. Click to snap to T${ti.tier} floor (${ti.min}).">⚠ Min=T${minTierHit.tier} · Snap T${ti.tier} (${ti.min})</button>`
+              : "";
+            const nextTxt = ti.nextTier ? ` · Next T${ti.nextTier.tier}: ${ti.nextTier.rng}` : " · ★ Top Slot Tier";
+            const topTxt = ti.tier > 1 ? ` · T1 Max: ${ti.topTier.rng}` : "";
+            tierSubHtml = `
+              <div class="mod-tier-meta">
+                <div class="tier-bar-track" title="${ti.pctInTier}% within T${ti.tier} (${ti.rng})"><div class="tier-bar-fill ${tierClass}" style="width:${ti.pctInTier}%"></div></div>
+                <span>T${ti.tier}/${ti.totalTiers} [${escapeHtml(ti.rng)}] · iLvl ${ti.lvl}${escapeHtml(nextTxt)}${escapeHtml(topTxt)}</span>
+                ${snapBtn}
               </div>
+            `;
+          }
+
+          return `
+            <div class="mod-row mod-row-stacked">
+              <div class="mod-row-top">
+                <label>
+                  <input type="checkbox" data-mod-idx="${idx}" ${checked}>
+                  ${tierPill}
+                  <span>${escapeHtml(m.raw)}</span>
+                </label>
+                <div class="mod-right-controls">
+                  ${badge}
+                  ${minInput}
+                </div>
+              </div>
+              ${tierSubHtml}
             </div>
           `;
         })
@@ -632,6 +808,18 @@ Item Level: 81
         if (item.mods[idx]) {
           item.mods[idx].customMin = inp.value === "" ? null : Number(inp.value);
           updateTradeButtonLabel();
+        }
+      });
+      inp.addEventListener("change", () => renderParsedItem());
+    });
+
+    modsEl.querySelectorAll("button.btn-snap-tier[data-snap-idx]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idx = Number(btn.dataset.snapIdx);
+        const val = Number(btn.dataset.snapVal);
+        if (item.mods[idx]) {
+          item.mods[idx].customMin = val;
+          renderParsedItem();
         }
       });
     });
@@ -729,6 +917,15 @@ Item Level: 81
       }
     });
 
+    document.getElementById("btnModsSnapTier")?.addEventListener("click", () => {
+      if (!state.parsedItem) return;
+      state.parsedItem.mods.forEach((m, idx) => {
+        if (state.selectedModIndices.has(idx) && m.tierInfo && m.tierInfo.min > 0) {
+          m.customMin = m.tierInfo.min;
+        }
+      });
+      renderParsedItem();
+    });
     document.getElementById("btnModsSmart")?.addEventListener("click", () => {
       if (!state.parsedItem) return;
       applySmartDefaults(state.parsedItem, Number(slider.value));
@@ -799,7 +996,8 @@ Item Level: 81
       state.parsedItem.mods.forEach((m, idx) => {
         if (!state.selectedModIndices.has(idx)) return;
         const minTxt = m.customMin ? ` (target min >= ${m.customMin})` : "";
-        selectedLines.push(`- ${m.raw}${minTxt}`);
+        const tierTxt = m.tierInfo ? ` [T${m.tierInfo.tier}/${m.tierInfo.totalTiers} ${m.tierInfo.p === "P" ? "Prefix" : "Suffix"} "${m.tierInfo.affix}", range ${m.tierInfo.rng}, slot T1 max ${m.tierInfo.topTier.rng}]` : "";
+        selectedLines.push(`- ${m.raw}${minTxt}${tierTxt}`);
       });
       const lockBase = document.getElementById("lockExactBase")?.checked;
 
@@ -1858,17 +2056,22 @@ Item Level: 81
   // =========================================================================
   async function loadDataPacks() {
     try {
-      const [statsRes, skillsRes, treeRes, ecoRes] = await Promise.all([
+      const [statsRes, tiersRes, skillsRes, treeRes, ecoRes] = await Promise.all([
         fetch("data/poe2_trade2_stats.json"),
+        fetch("data/poe2_mod_tiers_1_0.json"),
         fetch("data/poe2_skills_1_0.json"),
         fetch("data/poe2_tree_1_0.json"),
         fetch("data/poe2_economy_live.json"),
       ]);
 
+      if (tiersRes.ok) {
+        state.modTiers = await tiersRes.json();
+      }
       if (statsRes.ok) {
         const statsJson = await statsRes.json();
         state.trade2Stats = statsJson.stats || statsJson;
-        document.getElementById("statMatchBadge").textContent = `${Object.keys(state.trade2Stats).length.toLocaleString()} PoE2 Trade2 stats ready`;
+        const tierNote = state.modTiers ? ` · ${state.modTiers.modCount.toLocaleString()} Mod Tiers` : "";
+        document.getElementById("statMatchBadge").textContent = `${Object.keys(state.trade2Stats).length.toLocaleString()} Trade2 stats${tierNote}`;
         if (reanalyzeCurrentItem && document.getElementById("itemPasteInput")?.value.trim()) {
           reanalyzeCurrentItem(false);
         }
